@@ -1,0 +1,79 @@
+import api from './api';
+
+export const healthService = {
+  check: () => api.get('/health').then((r) => r.data),
+};
+
+export const authService = {
+  register: (payload) => api.post('/auth/register', payload).then((r) => r.data),
+  login: (payload) => api.post('/auth/login', payload).then((r) => r.data),
+  logout: () => api.post('/auth/logout').then((r) => r.data),
+  me: () => api.get('/auth/me').then((r) => r.data),
+};
+
+export const aiService = {
+  chat: (payload) => api.post('/ai/chat', payload).then((r) => r.data),
+  regenerate: (payload) => api.post('/ai/regenerate', payload).then((r) => r.data),
+  codeAssist: (payload) => api.post('/ai/code', payload).then((r) => r.data),
+  webSearch: (payload) => api.post('/ai/search', payload).then((r) => r.data),
+};
+
+export const conversationService = {
+  list: () => api.get('/conversations').then((r) => r.data),
+  getById: (id) => api.get(`/conversations/${id}`).then((r) => r.data),
+  create: (payload = {}) => api.post('/conversations', payload).then((r) => r.data),
+  rename: (id, title) => api.patch(`/conversations/${id}`, { title }).then((r) => r.data),
+  remove: (id) => api.delete(`/conversations/${id}`).then((r) => r.data),
+  editMessage: (id, messageId, content, truncateFollowing = true) =>
+    api
+      .patch(`/conversations/${id}/messages/${messageId}`, { content, truncateFollowing })
+      .then((r) => r.data),
+  deleteMessage: (id, messageId) =>
+    api.delete(`/conversations/${id}/messages/${messageId}`).then((r) => r.data),
+};
+
+export const memoryService = {
+  list: (params = {}) => api.get('/memories', { params }).then((r) => r.data),
+  create: (payload) => api.post('/memories', payload).then((r) => r.data),
+  update: (id, payload) => api.patch(`/memories/${id}`, payload).then((r) => r.data),
+  remove: (id) => api.delete(`/memories/${id}`).then((r) => r.data),
+};
+
+export const taskService = {
+  list: (params = {}) => api.get('/tasks', { params }).then((r) => r.data),
+  create: (payload) => api.post('/tasks', payload).then((r) => r.data),
+  update: (id, payload) => api.patch(`/tasks/${id}`, payload).then((r) => r.data),
+  remove: (id) => api.delete(`/tasks/${id}`).then((r) => r.data),
+};
+
+export const noteService = {
+  list: (params = {}) => api.get('/notes', { params }).then((r) => r.data),
+  create: (payload) => api.post('/notes', payload).then((r) => r.data),
+  update: (id, payload) => api.patch(`/notes/${id}`, payload).then((r) => r.data),
+  remove: (id) => api.delete(`/notes/${id}`).then((r) => r.data),
+};
+
+export const fileService = {
+  upload: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api
+      .post('/files/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      .then((r) => r.data);
+  },
+  list: () => api.get('/files').then((r) => r.data),
+  getById: (id) => api.get(`/files/${id}`).then((r) => r.data),
+  summarize: (id) => api.post(`/files/${id}/summarize`).then((r) => r.data),
+  ask: (id, question) => api.post(`/files/${id}/ask`, { question }).then((r) => r.data),
+  remove: (id) => api.delete(`/files/${id}`).then((r) => r.data),
+};
+
+export const settingsService = {
+  get: () => api.get('/settings').then((r) => r.data),
+  update: (payload) => api.patch('/settings', payload).then((r) => r.data),
+  clearData: (scope) => api.delete('/settings/data', { data: { scope, confirm: true } }).then((r) => r.data),
+  deleteAccount: (password, confirmText) =>
+    api.delete('/settings/account', { data: { password, confirmText } }).then((r) => r.data),
+};

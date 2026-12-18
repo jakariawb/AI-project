@@ -1,0 +1,100 @@
+import User from '../models/User.js';
+import ApiError from '../utils/ApiError.js';
+import asyncHandler from '../utils/asyncHandler.js';
+import { validateEmail, validatePassword } from '../utils/validators.js';
+import { signAuthToken, getCookieOptions } from '../middleware/authMiddleware.js';
+
+const sanitizeUser = (user) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  avatar: user.avatar,
+  preferredLanguage: user.preferredLanguage,
+  assistantSettings: user.assistantSettings,
+  aiUsage: user.aiUsage,
+  createdAt: user.createdAt,
+  updatedAt: user.updatedAt,
+});
+
+export const register = asyncHandler(async (req, res) => {
+  const { name, email, password, preferredLanguage } = req.body;
+
+  if (!name || String(name).trim().length < 2) {
+    throw new ApiError(400, 'Name must be at least 2 characters.');
+  }
+  if (!validateEmail(email)) {
+    throw new ApiError(400, 'Please provide a valid email address.');
+  }
+  const pwCheck = validatePassword(password);
+  if (!pwCheck.valid) {
+    throw new ApiError(400, pwCheck.message);
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await User.findOne({ email: normalizedEmail });
+  if (existing) {
+    throw new ApiError(409, 'An account with this email already exists.');
+  }
+
+  const user = await User.create({
+    name: String(name).trim(),
+    email: normalizedEmail,
+    password,
+    preferredLanguage: preferredLanguage ? String(preferredLanguage).trim() : 'English',
+  });
+
+  const token = signAuthToken(user._id);
+  res.cookie('jarvis_token', token, getCookieOptions());
+
+  res.status(201).json({
+    success: true,
+    user: sanitizeUser(user),
+    token,
+  });
+});
+
+export const login = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!validateEmail(email) || !password) {
+    throw new ApiError(400, 'Valid email and password are required.');
+  }
+
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
+  if (!user) {
+    throw new ApiError(401, 'Invalid email or password.');
+  }
+
+  const isMatch = await user.comparePassword(password);
+  if (!isMatch) {
+    throw new ApiError(401, 'Invalid email or password.');
+  }
+
+  const token = signAuthToken(user._id);
+  res.cookie('jarvis_token', token, getCookieOptions());
+
+  res.json({
+    success: true,
+    user: sanitizeUser(user),
+    token,
+  });
+});
+
+export const logout = asyncHandler(async (_req, res) => {
+  res.clearCookie('jarvis_token', {
+    ...getCookieOptions(),
+    maxAge: 0,
+  });
+
+  res.json({
+    success: true,
+    message: 'Logged out successfully.',
+  });
+});
+
+export const getMe = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    user: sanitizeUser(req.user),
+  });
+});

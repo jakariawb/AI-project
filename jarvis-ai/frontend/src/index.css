@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #070B14;
+    color: #F8FAFC;
+    font-family: 'Inter', system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #070B14;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(0, 217, 255, 0.25);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 217, 255, 0.45);
+  }
+}
+
+@layer components {
+  .jarvis-glass {
+    background: rgba(17, 28, 48, 0.72);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(0, 217, 255, 0.18);
+  }
+
+  .jarvis-glass-hover {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  }
+
+  .jarvis-glass-hover:hover {
+    border-color: rgba(0, 217, 255, 0.45);
+    box-shadow: 0 0 24px rgba(0, 217, 255, 0.14);
+  }
+
+  .jarvis-input {
+    @apply w-full rounded-xl bg-[#0D1424]/90 border border-[#00D9FF]/20 px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#94A3B8]/70 outline-none transition focus:border-[#00D9FF] focus:ring-2 focus:ring-[#00D9FF]/20;
+  }
+
+  .jarvis-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00D9FF] to-[#0EA5E9] px-4 py-2.5 text-sm font-semibold text-[#070B14] shadow-glow-cyan transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .jarvis-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-[#00D9FF]/25 bg-[#111C30]/80 px-4 py-2.5 text-sm font-medium text-[#F8FAFC] transition hover:border-[#00D9FF]/60 hover:bg-[#16243D] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .jarvis-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-2.5 text-sm font-medium text-red-300 transition hover:bg-red-500/25 active:scale-[0.98] disabled:opacity-50;
+  }
+
+  .hud-grid-bg {
+    background-image:
+      linear-gradient(to right, rgba(0, 217, 255, 0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(0, 217, 255, 0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+}
