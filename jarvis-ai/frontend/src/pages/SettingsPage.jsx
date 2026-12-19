@@ -32,6 +32,13 @@ export default function SettingsPage() {
   const [streamingEnabled, setStreamingEnabled] = useState(
     user?.assistantSettings?.streamingEnabled !== false
   );
+  const [autoWelcome, setAutoWelcome] = useState(
+    user?.assistantSettings?.autoWelcome !== false
+  );
+  const [continuousVoice, setContinuousVoice] = useState(
+    user?.assistantSettings?.continuousVoice !== false
+  );
+  const [windowsAutoStart, setWindowsAutoStart] = useState(false);
   const [customInstructions, setCustomInstructions] = useState(
     user?.assistantSettings?.customInstructions || ''
   );
@@ -57,8 +64,16 @@ export default function SettingsPage() {
     setVoiceRate(user.assistantSettings?.voiceRate || 1.0);
     setVoicePitch(user.assistantSettings?.voicePitch || 1.0);
     setStreamingEnabled(user.assistantSettings?.streamingEnabled !== false);
+    setAutoWelcome(user.assistantSettings?.autoWelcome !== false);
+    setContinuousVoice(user.assistantSettings?.continuousVoice !== false);
     setCustomInstructions(user.assistantSettings?.customInstructions || '');
   }, [user]);
+
+  useEffect(() => {
+    const desktop = typeof window !== 'undefined' ? window.nexusDesktop : null;
+    if (!desktop?.getAutoStart) return;
+    desktop.getAutoStart().then((enabled) => setWindowsAutoStart(Boolean(enabled))).catch(() => {});
+  }, []);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -75,9 +90,14 @@ export default function SettingsPage() {
           voiceRate: Number(voiceRate),
           voicePitch: Number(voicePitch),
           streamingEnabled,
+          autoWelcome,
+          continuousVoice,
           customInstructions,
         },
       });
+      if (typeof window !== 'undefined' && window.nexusDesktop?.setAutoStart) {
+        await window.nexusDesktop.setAutoStart(windowsAutoStart);
+      }
       setUser(res.user);
       showToast('Settings updated.', 'success');
     } catch (err) {
@@ -146,12 +166,17 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-[#94A3B8] mb-1">Preferred Language</label>
-            <input
-              type="text"
+            <select
               value={preferredLanguage}
               onChange={(e) => setPreferredLanguage(e.target.value)}
               className="jarvis-input"
-            />
+            >
+              <option value="Bangla & English">Bangla & English (Bilingual)</option>
+              <option value="Bangla">Bangla (বাংলা)</option>
+              <option value="English">English</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Arabic">Arabic</option>
+            </select>
           </div>
         </div>
 
@@ -219,6 +244,38 @@ export default function SettingsPage() {
               />
               Enable Real-Time Streaming Responses
             </label>
+
+            <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoWelcome}
+                onChange={(e) => setAutoWelcome(e.target.checked)}
+                className="rounded border-[#00D9FF]/40 bg-[#0D1424] text-[#00D9FF]"
+              />
+              Automatic Welcome Voice on Startup
+            </label>
+
+            <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={continuousVoice}
+                onChange={(e) => setContinuousVoice(e.target.checked)}
+                className="rounded border-[#00D9FF]/40 bg-[#0D1424] text-[#00D9FF]"
+              />
+              Continuous Two-Way Voice Conversation
+            </label>
+
+            {typeof window !== 'undefined' && window.nexusDesktop?.isDesktop && (
+              <label className="inline-flex items-center gap-2.5 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={windowsAutoStart}
+                  onChange={(e) => setWindowsAutoStart(e.target.checked)}
+                  className="rounded border-[#00D9FF]/40 bg-[#0D1424] text-[#00D9FF]"
+                />
+                Launch NEXUS AI on Windows Login
+              </label>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
@@ -251,15 +308,35 @@ export default function SettingsPage() {
                 className="w-full accent-[#00D9FF]"
               />
             </div>
-            <button
-              type="button"
-              onClick={() => voice.speak(`Hello ${name}. JARVIS voice calibration is complete.`)}
-              className="jarvis-btn-secondary"
-            >
-              <Volume2 className="w-4 h-4 text-[#00D9FF]" />
-              Test Voice
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  voice.speak(`Hello ${name}. I am your personal assistant. Voice calibration is complete.`)
+                }
+                className="jarvis-btn-secondary"
+              >
+                <Volume2 className="w-4 h-4 text-[#00D9FF]" />
+                Test English
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  voice.speak(`হ্যালো ${name}, আমি আপনার পার্সোনাল অ্যাসিস্ট্যান্ট। বাংলা ভয়েস সঠিকভাবে কাজ করছে।`)
+                }
+                className="jarvis-btn-secondary"
+              >
+                <Volume2 className="w-4 h-4 text-[#22C55E]" />
+                Test Bangla
+              </button>
+            </div>
           </div>
+
+          {voice.voiceError && (
+            <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2">
+              {voice.voiceError}
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end pt-2">

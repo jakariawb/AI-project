@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Mail, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -10,6 +10,7 @@ export default function LoginPage() {
   const { login } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,8 +26,10 @@ export default function LoginPage() {
 
     try {
       await login({ email, password });
-      showToast('Welcome back. JARVIS systems online.', 'success');
-      navigate('/dashboard');
+      showToast('Welcome back. NEXUS AI systems online.', 'success');
+      const from = location.state?.from;
+      const target = from?.pathname ? `${from.pathname}${from.search || ''}` : '/dashboard';
+      navigate(target, { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, 'Unable to log in.'));
     } finally {

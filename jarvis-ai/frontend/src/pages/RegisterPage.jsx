@@ -14,7 +14,7 @@ export default function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [preferredLanguage, setPreferredLanguage] = useState('English');
+  const [preferredLanguage, setPreferredLanguage] = useState('Bangla & English');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -117,14 +117,16 @@ export default function RegisterPage() {
             </label>
             <div className="relative">
               <Globe className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-3" />
-              <input
+              <select
                 id="lang"
-                type="text"
                 value={preferredLanguage}
                 onChange={(e) => setPreferredLanguage(e.target.value)}
-                placeholder="English"
                 className="jarvis-input pl-10"
-              />
+              >
+                <option value="Bangla & English">Bangla & English (Bilingual)</option>
+                <option value="Bangla">Bangla (বাংলা)</option>
+                <option value="English">English</option>
+              </select>
             </div>
           </div>
 

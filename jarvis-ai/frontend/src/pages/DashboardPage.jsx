@@ -84,7 +84,7 @@ export default function DashboardPage() {
     },
     {
       title: 'Voice Assistant',
-      desc: 'Speak directly with JARVIS using Web Speech',
+      desc: 'Speak directly with your Personal Assistant',
       icon: Mic,
       to: '/voice',
       accent: 'text-[#22C55E]',
@@ -129,7 +129,7 @@ export default function DashboardPage() {
           <div className="space-y-3 max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-[#00D9FF]/30 bg-[#00D9FF]/10 px-3 py-1 text-xs font-mono text-[#00D9FF]">
               <span className="w-2 h-2 rounded-full bg-[#22C55E] animate-pulse" />
-              {health?.openaiConfigured ? 'JARVIS NEURAL CORE READY' : 'CORE STANDBY (ADD OPENAI KEY)'}
+              {health?.openaiConfigured ? 'PERSONAL ASSISTANT READY' : 'CORE STANDBY (ADD OPENAI KEY)'}
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-white leading-tight">
@@ -263,7 +263,7 @@ export default function DashboardPage() {
             <p className="text-sm text-[#94A3B8]">Loading conversations...</p>
           ) : conversations.length === 0 ? (
             <div className="text-sm text-[#94A3B8] py-6 text-center">
-              No conversations yet. Start a new chat with JARVIS!
+              No conversations yet. Start a new chat with your Personal Assistant!
             </div>
           ) : (
             <div className="space-y-2.5">

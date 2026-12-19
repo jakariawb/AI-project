@@ -50,6 +50,7 @@ export default function ChatPage() {
   const [editingMsgId, setEditingMsgId] = useState(null);
   const [editingText, setEditingText] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [speechLang, setSpeechLang] = useState('bn-BD');
 
   const abortRef = useRef(null);
   const bottomRef = useRef(null);
@@ -60,6 +61,7 @@ export default function ChatPage() {
     voiceRate: user?.assistantSettings?.voiceRate || 1,
     voicePitch: user?.assistantSettings?.voicePitch || 1,
     voiceEnabled: user?.assistantSettings?.voiceEnabled !== false,
+    recognitionLang: speechLang,
     onFinalTranscript: (spoken) => {
       setInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
     },
@@ -617,6 +619,15 @@ export default function ChatPage() {
               }`}
             >
               {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSpeechLang((l) => (l === 'bn-BD' ? 'en-US' : 'bn-BD'))}
+              title="Switch voice input language (Bangla / English)"
+              className="px-2.5 py-3 rounded-xl border border-[#00D9FF]/25 bg-[#111C30] text-[11px] font-mono text-[#00D9FF] hover:border-[#00D9FF]/60 shrink-0"
+            >
+              {speechLang === 'bn-BD' ? 'BN' : 'EN'}
             </button>
 
             <textarea

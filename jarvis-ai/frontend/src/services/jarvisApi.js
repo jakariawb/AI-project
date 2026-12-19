@@ -16,6 +16,20 @@ export const aiService = {
   regenerate: (payload) => api.post('/ai/regenerate', payload).then((r) => r.data),
   codeAssist: (payload) => api.post('/ai/code', payload).then((r) => r.data),
   webSearch: (payload) => api.post('/ai/search', payload).then((r) => r.data),
+  tts: (payload, signal) =>
+    api.post('/ai/tts', payload, { responseType: 'blob', signal }).then((r) => r.data),
+  stt: (audioBlob, lang = 'auto', signal) => {
+    const formData = new FormData();
+    formData.append('audio', audioBlob, 'speech.wav');
+    formData.append('lang', lang);
+    return api
+      .post('/ai/stt', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        signal,
+      })
+      .then((r) => r.data);
+  },
+  proactiveQuestion: (payload) => api.post('/ai/proactive-question', payload).then((r) => r.data),
 };
 
 export const conversationService = {

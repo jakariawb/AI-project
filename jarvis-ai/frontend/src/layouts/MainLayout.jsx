@@ -101,11 +101,11 @@ export default function MainLayout() {
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 z-20 bg-[#0D1424]/90 backdrop-blur-xl border-r border-[#00D9FF]/15">
         <div className="flex items-center gap-3 px-5 py-5 border-b border-[#00D9FF]/15">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#00D9FF]/30 to-[#7C3AED]/30 border border-[#00D9FF]/50 flex items-center justify-center shadow-glow-cyan">
-            <span className="font-display font-bold text-[#00D9FF]">J</span>
+            <span className="font-display font-bold text-[#00D9FF]">P</span>
           </div>
           <div>
-            <p className="font-display font-bold tracking-wider text-sm text-white">J.A.R.V.I.S.</p>
-            <p className="text-[11px] font-mono text-[#00D9FF]/80">NEURAL OS v1.0</p>
+            <p className="font-display font-bold tracking-wide text-sm text-white">Personal Assistant</p>
+            <p className="text-[11px] font-mono text-[#00D9FF]/80">NEXUS AI</p>
           </div>
         </div>
 
@@ -166,9 +166,9 @@ export default function MainLayout() {
       <div className="lg:hidden fixed top-0 inset-x-0 z-30 h-14 bg-[#0D1424]/95 backdrop-blur-xl border-b border-[#00D9FF]/15 flex items-center justify-between px-4">
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-[#00D9FF]/20 border border-[#00D9FF]/50 flex items-center justify-center">
-            <span className="font-display font-bold text-xs text-[#00D9FF]">J</span>
+            <span className="font-display font-bold text-xs text-[#00D9FF]">P</span>
           </div>
-          <span className="font-display font-bold tracking-wider text-sm">J.A.R.V.I.S.</span>
+          <span className="font-display font-bold tracking-wide text-sm">Personal Assistant</span>
         </div>
         <button
           type="button"
@@ -188,7 +188,7 @@ export default function MainLayout() {
           />
           <div className="relative z-50 w-72 max-w-[85vw] bg-[#0D1424] border-r border-[#00D9FF]/20 flex flex-col h-full">
             <div className="flex items-center justify-between px-5 py-4 border-b border-[#00D9FF]/15">
-              <span className="font-display font-bold tracking-wider text-[#00D9FF]">J.A.R.V.I.S.</span>
+              <span className="font-display font-bold tracking-wide text-[#00D9FF]">Personal Assistant</span>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
