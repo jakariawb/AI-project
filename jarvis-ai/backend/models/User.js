@@ -33,6 +33,14 @@ const assistantSettingsSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    autoWelcome: {
+      type: Boolean,
+      default: true,
+    },
+    continuousVoice: {
+      type: Boolean,
+      default: true,
+    },
     customInstructions: {
       type: String,
       default: '',

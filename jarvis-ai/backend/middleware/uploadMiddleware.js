@@ -84,3 +84,31 @@ export const uploadSingleFile = multer({
     files: 1,
   },
 }).single('file');
+
+const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  'audio/webm',
+  'video/webm',
+  'audio/ogg',
+  'audio/wav',
+  'audio/wave',
+  'audio/x-wav',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/flac',
+]);
+
+export const uploadAudioChunk = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (_req, file, cb) => {
+    const baseMime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
+    if (baseMime && !ALLOWED_AUDIO_MIME_TYPES.has(baseMime) && !baseMime.startsWith('audio/')) {
+      return cb(new ApiError(400, `Unsupported audio format: ${file.mimetype}`));
+    }
+    cb(null, true);
+  },
+  limits: {
+    fileSize: 15 * 1024 * 1024, // 15MB
+    files: 1,
+  },
+}).single('audio');

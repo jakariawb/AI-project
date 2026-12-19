@@ -1,0 +1,14 @@
+{
+  "name": "nexus-ai-desktop",
+  "version": "1.0.0",
+  "description": "NEXUS AI Windows Desktop Wrapper with Auto-Start, Auto-Welcome, and Continuous Voice",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "register-startup": "powershell -ExecutionPolicy Bypass -File ./register-startup.ps1",
+    "unregister-startup": "powershell -ExecutionPolicy Bypass -File ./register-startup.ps1 -Remove"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

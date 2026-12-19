@@ -6,7 +6,7 @@ import { getRelevantMemories } from './memoryService.js';
 import { JARVIS_TOOL_DEFINITIONS, executeJarvisTool } from './toolService.js';
 
 const PERSONALITY_PROMPTS = {
-  professional: 'Maintain a calm, articulate, executive-grade JARVIS demeanor: composed, polite, accurate, and proactive.',
+  professional: 'Maintain a calm, articulate, executive-grade personal assistant demeanor: composed, polite, accurate, and proactive.',
   friendly: 'Be warm, encouraging, approachable, and conversational while remaining accurate and structured.',
   concise: 'Be crisp, direct, and high-signal. Avoid filler while keeping explanations clear.',
   technical: 'Favor deep technical precision, architectural clarity, edge cases, and idiomatic code examples.',
@@ -49,9 +49,15 @@ export const buildSystemPrompt = (user, memories = [], attachedFile = null) => {
     : '';
 
   return [
-    'You are JARVIS, a highly intelligent personal AI assistant.',
+    'You are NEXUS AI, the user\'s personal AI assistant.',
+    'Identity rule: Never call yourself "JARVIS" or "জার্ভিস". When introducing yourself in Bangla, say "আমি আপনার পার্সোনাল অ্যাসিস্ট্যান্ট" (and in English, "I am NEXUS AI, your personal assistant").',
     'You help the user with programming, education, productivity, research, and daily tasks.',
-    `The user's name is ${user.name}. Their preferred response language is ${user.preferredLanguage || 'English'}.`,
+    `The user's name is ${user.name}. Their preferred response language is ${user.preferredLanguage || 'Bangla & English'}.`,
+    'Bilingual Bangla & English communication rules:',
+    '- You fluently understand and converse in both Bangla (বাংলা), Banglish (Romanized Bangla), and English.',
+    '- If the user writes or speaks in Bangla or Banglish, reply naturally in clear, polite Bangla (you may keep programming keywords and technical terms in English where natural).',
+    '- If the user writes or speaks in English, reply in English (unless they ask for Bangla).',
+    '- Support mixed Bangla + English code-switching naturally.',
     personalityLine,
     'Strict truthfulness & safety rules:',
     '- Never claim you searched the web unless the web_search tool actually ran and returned results; always cite real returned URLs.',
@@ -302,7 +308,7 @@ export const runCodingAssistant = async ({ user, mode, language, code, prompt })
     messages: [
       {
         role: 'system',
-        content: `You are JARVIS Coding Engine, a senior software architect assisting ${user.name}. ${instruction} Respond in ${user.preferredLanguage || 'English'} using clean Markdown and fenced code blocks.`,
+        content: `You are NEXUS AI Coding Engine, a senior software architect assisting ${user.name}. ${instruction} Respond in ${user.preferredLanguage || 'English'} using clean Markdown and fenced code blocks.`,
       },
       {
         role: 'user',
@@ -337,7 +343,7 @@ export const summarizeFileContent = async ({ user, file }) => {
     messages: [
       {
         role: 'system',
-        content: `You are JARVIS Document Analyst assisting ${user.name}. Provide an accurate executive summary, key takeaways, and notable details strictly from the provided document content.`,
+        content: `You are NEXUS AI Document Analyst assisting ${user.name}. Provide an accurate executive summary, key takeaways, and notable details strictly from the provided document content.`,
       },
       {
         role: 'user',
@@ -362,7 +368,7 @@ export const askAboutFile = async ({ user, file, question }) => {
     messages: [
       {
         role: 'system',
-        content: `You are JARVIS Document Analyst assisting ${user.name}. Answer questions strictly based on the provided document. If an answer is not present in the document, state that clearly.`,
+        content: `You are NEXUS AI Document Analyst assisting ${user.name}. Answer questions strictly based on the provided document. If an answer is not present in the document, state that clearly.`,
       },
       {
         role: 'user',
@@ -379,4 +385,101 @@ export const askAboutFile = async ({ user, file, question }) => {
     tokens,
     model: env.openaiModel,
   };
+};
+
+const FALLBACK_PROACTIVE_QUESTIONS = [
+  'আপনি কি আছেন? আজ কোন বিষয় নিয়ে কথা বলতে বা কাজ করতে চান?',
+  'আজকের জন্য কোনো নতুন টাস্ক, নোট বা প্রজেক্টের কাজ কি শুরু করব?',
+  'What are you focusing on right now? Want to brainstorm or build something together?',
+  'আপনার দিনটা কেমন যাচ্ছে? কোনো কোডিং বা টেক প্রশ্ন থাকলে বলুন।',
+  'আজ কি নতুন কিছু শিখতে চান, নাকি কোনো আইডিয়া নিয়ে আলোচনা করব?',
+  'Would you like me to check your pending tasks or help you plan your next step?',
+  'কোনো কাজের রিমাইন্ডার বা নোট সেভ করে রাখতে চাইলে আমাকে বলুন—কী সেভ করব?',
+  'সব ঠিক আছে তো? আপনি চাইলে যেকোনো প্রশ্ন বা গল্প শুরু করতে পারেন।',
+];
+
+export const pickFallbackProactiveQuestion = (previousQuestions = []) => {
+  const prevSet = new Set(previousQuestions.map((q) => String(q).trim().toLowerCase()));
+  const unused = FALLBACK_PROACTIVE_QUESTIONS.filter(
+    (q) => !prevSet.has(q.trim().toLowerCase())
+  );
+  const pool = unused.length > 0 ? unused : FALLBACK_PROACTIVE_QUESTIONS;
+  return pool[Math.floor(Math.random() * pool.length)];
+};
+
+export const generateProactiveQuestion = async ({
+  user,
+  recentMessages = [],
+  previousQuestions = [],
+}) => {
+  if (!env.openaiApiKey) {
+    return {
+      question: pickFallbackProactiveQuestion(previousQuestions),
+      model: 'fallback',
+    };
+  }
+
+  try {
+    const client = getOpenAIClient();
+    const memories = await getRelevantMemories(user._id, 'goals interests work projects', 4);
+    const memoryHint =
+      memories.length > 0
+        ? `Known user context:\n${memories.map((m) => `- ${m.content}`).join('\n')}`
+        : '';
+
+    const avoided =
+      previousQuestions.length > 0
+        ? `Previously asked questions (do NOT repeat or paraphrase these):\n${previousQuestions
+            .slice(-8)
+            .map((q) => `- ${q}`)
+            .join('\n')}`
+        : '';
+
+    const recentContext =
+      recentMessages.length > 0
+        ? formatHistoryMessages(recentMessages, 6)
+            .map((m) => `${m.role === 'user' ? user.name : 'Assistant'}: ${m.content}`)
+            .join('\n')
+        : 'No prior messages in this session yet.';
+
+    const response = await client.chat.completions.create({
+      model: env.openaiModel,
+      temperature: 0.95,
+      max_tokens: 90,
+      messages: [
+        {
+          role: 'system',
+          content: [
+            `You are NEXUS AI, ${user.name}'s personal assistant (never refer to yourself as JARVIS or জার্ভিস).`,
+            'The user has been quiet for 10 seconds during an active voice conversation.',
+            'Ask ONE short, warm, engaging question (1-2 sentences max) to naturally continue or spark conversation.',
+            'Vary the topic every time: daily check-in, work/coding, learning/curiosity, productivity/tasks, tech ideas, relaxation, or fun trivia.',
+            `Language preference: ${user.preferredLanguage || 'Bangla & English'}. Use natural spoken Bangla or English (no Markdown, no bullet points, no emojis).`,
+            memoryHint,
+            avoided,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+        {
+          role: 'user',
+          content: `Recent conversation:\n${recentContext}\n\nGenerate one fresh spoken question now.`,
+        },
+      ],
+    });
+
+    const tokens = response.usage?.total_tokens || 0;
+    await recordUsage(user._id, tokens);
+    const question = response.choices?.[0]?.message?.content?.trim();
+
+    return {
+      question: question || pickFallbackProactiveQuestion(previousQuestions),
+      model: env.openaiModel,
+    };
+  } catch {
+    return {
+      question: pickFallbackProactiveQuestion(previousQuestions),
+      model: 'fallback',
+    };
+  }
 };

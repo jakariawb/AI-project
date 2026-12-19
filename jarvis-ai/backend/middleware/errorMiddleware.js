@@ -9,6 +9,12 @@ export const errorHandler = (err, req, res, _next) => {
   let statusCode = err.statusCode || err.status || 500;
   let message = err.message || 'Internal server error';
 
+  // Never forward an upstream AI provider 401 as a user-session 401 (prevents unintended logout)
+  if (!err.isOperational && statusCode === 401) {
+    statusCode = 502;
+    message = `AI provider authentication failed: ${message}`;
+  }
+
   if (err.name === 'ValidationError') {
     statusCode = 400;
     message = Object.values(err.errors)

@@ -7,8 +7,11 @@ import {
   generateAssistantReply,
   streamAssistantReply,
   runCodingAssistant,
+  generateProactiveQuestion,
 } from '../services/aiService.js';
 import { performWebSearch } from '../services/searchService.js';
+import { synthesizeSpeechBuffer } from '../services/ttsService.js';
+import { transcribeAudioBuffer } from '../services/sttService.js';
 import OpenAI from 'openai';
 import env from '../config/env.js';
 
@@ -348,5 +351,74 @@ export const webSearch = asyncHandler(async (req, res) => {
     query: searchResult.query,
     results: searchResult.results,
     summary,
+  });
+});
+
+export const textToSpeech = asyncHandler(async (req, res) => {
+  const { text, lang = 'auto' } = req.body || {};
+  if (!text || !String(text).trim()) {
+    throw new ApiError(400, 'Text is required for speech synthesis.');
+  }
+
+  const { buffer, contentType } = await synthesizeSpeechBuffer(String(text), String(lang));
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(buffer);
+});
+
+export const speechToText = asyncHandler(async (req, res) => {
+  if (!req.file || !req.file.buffer?.length) {
+    throw new ApiError(400, 'Audio file is required for transcription.');
+  }
+
+  const lang = req.body?.lang || 'auto';
+  const result = await transcribeAudioBuffer({
+    buffer: req.file.buffer,
+    originalName: req.file.originalname || 'speech.webm',
+    mimeType: req.file.mimetype || 'audio/webm',
+    lang,
+  });
+
+  res.json({
+    success: true,
+    ...result,
+  });
+});
+
+export const proactiveQuestion = asyncHandler(async (req, res) => {
+  const { conversationId, previousQuestions = [] } = req.body || {};
+
+  let conversation = null;
+  if (conversationId) {
+    conversation = await loadOwnedConversation(conversationId, req.user._id);
+  } else {
+    conversation = await Conversation.create({
+      userId: req.user._id,
+      title: 'Voice Conversation',
+      messages: [],
+    });
+  }
+
+  const recentMessages = conversation.messages.slice(-6);
+  const { question, model } = await generateProactiveQuestion({
+    user: req.user,
+    recentMessages,
+    previousQuestions: Array.isArray(previousQuestions) ? previousQuestions : [],
+  });
+
+  conversation.messages.push({
+    role: 'assistant',
+    content: question,
+    metadata: { model, proactive: true },
+  });
+  await conversation.save();
+
+  const assistantMessage = conversation.messages[conversation.messages.length - 1];
+
+  res.json({
+    success: true,
+    conversationId: conversation._id,
+    question,
+    assistantMessage,
   });
 });

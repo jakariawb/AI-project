@@ -77,6 +77,12 @@ export const updateSettings = asyncHandler(async (req, res) => {
     if (assistantSettings.streamingEnabled !== undefined) {
       user.assistantSettings.streamingEnabled = Boolean(assistantSettings.streamingEnabled);
     }
+    if (assistantSettings.autoWelcome !== undefined) {
+      user.assistantSettings.autoWelcome = Boolean(assistantSettings.autoWelcome);
+    }
+    if (assistantSettings.continuousVoice !== undefined) {
+      user.assistantSettings.continuousVoice = Boolean(assistantSettings.continuousVoice);
+    }
     if (assistantSettings.customInstructions !== undefined) {
       user.assistantSettings.customInstructions = String(assistantSettings.customInstructions).slice(0, 1000);
     }

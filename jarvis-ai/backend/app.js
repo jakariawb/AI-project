@@ -4,6 +4,9 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import mongoSanitize from 'express-mongo-sanitize';
 import mongoose from 'mongoose';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
 
 import env from './config/env.js';
 import { globalRateLimiter } from './middleware/rateLimitMiddleware.js';
@@ -19,11 +22,31 @@ import noteRoutes from './routes/noteRoutes.js';
 import fileRoutes from './routes/fileRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const FRONTEND_DIST_DIR = path.resolve(__dirname, '../../frontend/dist');
+
 const app = express();
 
 app.set('trust proxy', 1);
 
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: env.serveFrontend
+      ? {
+          directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+            fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+            imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+            mediaSrc: ["'self'", 'blob:', 'data:'],
+            connectSrc: ["'self'", 'ws:', 'wss:'],
+          },
+        }
+      : undefined,
+  })
+);
 app.use(
   cors({
     origin: env.clientUrl.split(',').map((o) => o.trim()),
@@ -59,6 +82,14 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/notes', noteRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/settings', settingsRoutes);
+
+if (env.serveFrontend && fs.existsSync(path.join(FRONTEND_DIST_DIR, 'index.html'))) {
+  app.use(express.static(FRONTEND_DIST_DIR));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(FRONTEND_DIST_DIR, 'index.html'));
+  });
+}
 
 app.use(notFoundHandler);
 app.use(errorHandler);
