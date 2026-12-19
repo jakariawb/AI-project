@@ -9,6 +9,13 @@ import app from '../app.js';
 import env from '../config/env.js';
 import { evaluateMathExpression, JARVIS_TOOL_DEFINITIONS } from '../services/toolService.js';
 import { sendPhoneAlarmNotification, buildAlarmMessages, BANGLA_TASK_READY_VOICE } from '../services/alarmSchedulerService.js';
+import {
+  registerPhoneClient,
+  updatePhoneClientStatus,
+  getConnectedPhones,
+  pushEventToPhoneClients,
+} from '../services/phoneHubService.js';
+import { getVapidPublicKey, sendWebPushToSubscriptions } from '../services/webPushService.js';
 import Task from '../models/Task.js';
 import Note from '../models/Note.js';
 import { validateEmail, validatePassword, sanitizeTags, isValidObjectId } from '../utils/validators.js';
@@ -328,4 +335,64 @@ test('Phone alarm sends 3 sequential messages and Twilio Bangla voice call when 
     env.twilioAuthToken = prevTok;
     env.twilioFromNumber = prevFrom;
   }
+});
+
+test('Phone hub registers client telemetry and pushes remote commands over SSE', () => {
+  const writes = [];
+  const fakeRes = {
+    writableEnded: false,
+    write: (chunk) => writes.push(chunk),
+  };
+
+  const { clientId, unregister } = registerPhoneClient('user-phone-test', fakeRes, 'client-1', {
+    deviceName: 'Android Phone',
+  });
+  try {
+    const updated = updatePhoneClientStatus('user-phone-test', clientId, {
+      battery: 82,
+      charging: true,
+      micReady: true,
+      notifReady: true,
+    });
+    assert.equal(updated, true);
+
+    const phones = getConnectedPhones('user-phone-test');
+    assert.equal(phones.length, 1);
+    assert.equal(phones[0].battery, 82);
+    assert.equal(phones[0].micReady, true);
+
+    const delivered = pushEventToPhoneClients('user-phone-test', 'speak-message', {
+      message: 'হ্যালো ফোন',
+    });
+    assert.equal(delivered, 1);
+    assert.match(writes[0], /event: speak-message/);
+  } finally {
+    unregister();
+    assert.equal(getConnectedPhones('user-phone-test').length, 0);
+  }
+});
+
+test('Web Push service generates VAPID keys and prunes expired 410 subscriptions', async () => {
+  const pubKey = getVapidPublicKey();
+  assert.ok(pubKey && pubKey.length > 30);
+
+  const subs = [
+    { endpoint: 'https://push.example/ok', keys: { p256dh: 'key1', auth: 'auth1' } },
+    { endpoint: 'https://push.example/gone', keys: { p256dh: 'key2', auth: 'auth2' } },
+  ];
+
+  const { sent, expiredEndpoints } = await sendWebPushToSubscriptions(
+    subs,
+    { title: 'Alarm', body: 'Test' },
+    async (sub) => {
+      if (sub.endpoint.endsWith('/gone')) {
+        const err = new Error('Gone');
+        err.statusCode = 410;
+        throw err;
+      }
+    }
+  );
+
+  assert.equal(sent, 1);
+  assert.deepEqual(expiredEndpoints, ['https://push.example/gone']);
 });

@@ -74,6 +74,7 @@ export default function ProductivityPage() {
   const [savingPhone, setSavingPhone] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showPhoneSync, setShowPhoneSync] = useState(false);
+  const [remoteMsg, setRemoteMsg] = useState('');
 
   // Tasks state
   const [tasks, setTasks] = useState([]);
@@ -469,7 +470,7 @@ export default function ProductivityPage() {
               Phone Alarm &amp; Bangla Voice Sync (No App Install Required)
             </h2>
             <span className="text-[11px] font-mono text-[#94A3B8]">
-              Live Phones: {phoneLinkData?.connectedCount || 0}
+              Live Phones: {phoneLinkData?.connectedCount || 0} • Background Push: {phoneLinkData?.pushSubscribersCount || 0}
             </span>
           </div>
 
@@ -549,6 +550,89 @@ export default function ProductivityPage() {
               Test Phone Alarm
             </button>
           </form>
+
+          {/* Live Connected Phones Telemetry & Remote Control */}
+          {(phoneLinkData?.connectedPhones?.length > 0 || phoneLinkData?.pushSubscribersCount > 0) && (
+            <div className="pt-3 border-t border-white/10 space-y-3">
+              {phoneLinkData?.connectedPhones?.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {phoneLinkData.connectedPhones.map((p) => (
+                    <div
+                      key={p.clientId}
+                      className="rounded-xl bg-[#0D1424] border border-[#22C55E]/35 px-3 py-2 text-xs flex flex-wrap items-center gap-3"
+                    >
+                      <span className="font-semibold text-[#22C55E]">{p.deviceName}</span>
+                      {p.battery !== null && (
+                        <span className="font-mono text-[#00D9FF]">
+                          Battery: {p.battery}%{p.charging ? ' ⚡' : ''}
+                        </span>
+                      )}
+                      <span className="font-mono text-[#94A3B8]">
+                        Mic: {p.micReady ? 'Ready' : 'Prompt'} • Alert: {p.notifReady ? 'On' : 'In-App'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await settingsService.sendPhoneCommand({ action: 'ring' });
+                      showToast(res.message, 'success');
+                    } catch (err) {
+                      showToast(getErrorMessage(err, 'Could not ring phone.'), 'error');
+                    }
+                  }}
+                  className="jarvis-btn-secondary py-1.5 px-3 text-xs border-[#00D9FF]/45 text-[#00D9FF]"
+                >
+                  Ring Phone Now
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await settingsService.sendPhoneCommand({ action: 'stop' });
+                      showToast('Phone alarm stopped.', 'info');
+                    } catch (err) {
+                      showToast(getErrorMessage(err, 'Failed to stop phone alarm.'), 'error');
+                    }
+                  }}
+                  className="jarvis-btn-secondary py-1.5 px-3 text-xs"
+                >
+                  Stop Phone Alarm
+                </button>
+                <input
+                  type="text"
+                  value={remoteMsg}
+                  onChange={(e) => setRemoteMsg(e.target.value)}
+                  placeholder="ফোনে কথা/মেসেজ পাঠান (বাংলা/English)..."
+                  className="jarvis-input py-1.5 text-xs flex-1 min-w-[200px]"
+                />
+                <button
+                  type="button"
+                  disabled={!remoteMsg.trim()}
+                  onClick={async () => {
+                    try {
+                      const res = await settingsService.sendPhoneCommand({
+                        action: 'speak',
+                        message: remoteMsg.trim(),
+                      });
+                      setRemoteMsg('');
+                      showToast(res.message, 'success');
+                    } catch (err) {
+                      showToast(getErrorMessage(err, 'Could not send voice message.'), 'error');
+                    }
+                  }}
+                  className="jarvis-btn-primary py-1.5 px-3 text-xs"
+                >
+                  Speak on Phone
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

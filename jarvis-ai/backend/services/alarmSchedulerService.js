@@ -3,6 +3,7 @@ import Note from '../models/Note.js';
 import User from '../models/User.js';
 import env from '../config/env.js';
 import { pushAlarmToPhoneClients } from './phoneHubService.js';
+import { sendWebPushToUser } from './webPushService.js';
 
 const POLL_INTERVAL_MS = 15000;
 const REQUEST_TIMEOUT_MS = 10000;
@@ -270,6 +271,16 @@ export const processDuePhoneAlarms = async () => {
         messages,
       });
 
+      const webPushRes = await sendWebPushToUser(item.userId, {
+        type: 'alarm',
+        id: String(item._id),
+        itemType: item.itemType,
+        title: `⏰ ${item.title}`,
+        body: BANGLA_TASK_READY_VOICE,
+        messages,
+        voiceText: `${BANGLA_TASK_READY_VOICE} টাস্ক: ${item.title}।`,
+      }).catch(() => ({ sent: 0 }));
+
       let deliveredViaExternal = false;
       if (settings.phoneNotifyEnabled) {
         const hasExternalChannel =
@@ -295,7 +306,7 @@ export const processDuePhoneAlarms = async () => {
         }
       }
 
-      if (deliveredViaBrowser > 0 || deliveredViaExternal) {
+      if (deliveredViaBrowser > 0 || webPushRes.sent > 0 || deliveredViaExternal) {
         const Model = item.itemType === 'task' ? Task : Note;
         await Model.updateOne({ _id: item._id }, { $set: { phoneNotifiedAt: new Date() } });
       }

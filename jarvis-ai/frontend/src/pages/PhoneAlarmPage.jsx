@@ -10,14 +10,54 @@ import {
   Wifi,
   WifiOff,
   MessageSquare,
+  Mic,
+  MicOff,
+  Battery,
+  Send,
 } from 'lucide-react';
 import { startAlarmLoop, stopAlarmLoop, playAlarmPreview } from '../utils/alarmSound';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+const PHONE_TOKEN_STORAGE_KEY = 'assistant_phone_token';
+
+const urlBase64ToUint8Array = (base64String) => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+};
+
+const detectDeviceName = () => {
+  if (typeof navigator === 'undefined') return 'Phone Browser';
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua)) return 'Android Phone';
+  if (/iPhone|iPad/i.test(ua)) return 'iPhone / iPad';
+  if (/Windows/i.test(ua)) return 'Windows Browser';
+  return 'Mobile Browser';
+};
 
 export default function PhoneAlarmPage() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token') || '';
+  const queryToken = searchParams.get('token') || '';
+  const [token] = useState(() => {
+    if (queryToken) {
+      try {
+        localStorage.setItem(PHONE_TOKEN_STORAGE_KEY, queryToken);
+      } catch {
+        // ignore storage errors
+      }
+      return queryToken;
+    }
+    try {
+      return localStorage.getItem(PHONE_TOKEN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
 
   const [activated, setActivated] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -25,11 +65,28 @@ export default function PhoneAlarmPage() {
   const [error, setError] = useState('');
   const [activeAlarm, setActiveAlarm] = useState(null);
   const [revealedMessages, setRevealedMessages] = useState([]);
+  const [pushStatus, setPushStatus] = useState('checking'); // 'active' | 'insecure-http' | 'unsupported' | 'denied' | 'checking'
 
+  // Live phone status & permissions
+  const [batteryInfo, setBatteryInfo] = useState({ level: null, charging: null });
+  const [micReady, setMicReady] = useState(false);
+  const [notifReady, setNotifReady] = useState(
+    typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
+  );
+
+  // Assistant chat & voice on phone
+  const [conversationId, setConversationId] = useState(null);
+  const [chatInput, setChatInput] = useState('');
+  const [chatExchanges, setChatExchanges] = useState([]);
+  const [sendingChat, setSendingChat] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+
+  const clientIdRef = useRef(`phone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
   const wakeLockRef = useRef(null);
   const msgTimersRef = useRef([]);
+  const recognitionRef = useRef(null);
 
   const clearMessageTimers = () => {
     msgTimersRef.current.forEach((t) => clearTimeout(t));
@@ -53,40 +110,67 @@ export default function PhoneAlarmPage() {
     }
   }, []);
 
-  const speakBanglaOnPhone = useCallback(async (text) => {
-    if (!text) return;
-    try {
-      const res = await fetch(`${API_BASE_URL}/settings/phone-tts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, text }),
-      });
-      if (!res.ok) throw new Error('Phone TTS failed');
+  const speakBanglaOnPhone = useCallback(
+    async (text) => {
+      if (!text) return;
+      try {
+        const res = await fetch(`${API_BASE_URL}/settings/phone-tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, text }),
+        });
+        if (!res.ok) throw new Error('Phone TTS failed');
 
-      const blob = await res.blob();
-      if (audioUrlRef.current) {
-        URL.revokeObjectURL(audioUrlRef.current);
-      }
-      const objectUrl = URL.createObjectURL(blob);
-      audioUrlRef.current = objectUrl;
+        const blob = await res.blob();
+        if (audioUrlRef.current) {
+          URL.revokeObjectURL(audioUrlRef.current);
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        audioUrlRef.current = objectUrl;
 
-      const audio = audioRef.current || new Audio();
-      audioRef.current = audio;
-      audio.muted = false;
-      audio.src = objectUrl;
-      await audio.play();
-    } catch {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          const utter = new SpeechSynthesisUtterance(text);
-          utter.lang = 'bn-BD';
-          window.speechSynthesis.speak(utter);
-        } catch {
-          // ignore fallback error
+        const audio = audioRef.current || new Audio();
+        audioRef.current = audio;
+        audio.muted = false;
+        audio.src = objectUrl;
+        await audio.play();
+      } catch {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          try {
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'bn-BD';
+            window.speechSynthesis.speak(utter);
+          } catch {
+            // ignore fallback error
+          }
         }
       }
-    }
-  }, [token]);
+    },
+    [token]
+  );
+
+  const reportPhoneStatus = useCallback(
+    async (overrides = {}) => {
+      if (!token) return;
+      try {
+        await fetch(`${API_BASE_URL}/settings/phone-status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            clientId: clientIdRef.current,
+            deviceName: detectDeviceName(),
+            battery: overrides.battery ?? batteryInfo.level,
+            charging: overrides.charging ?? batteryInfo.charging,
+            micReady: overrides.micReady ?? micReady,
+            notifReady: overrides.notifReady ?? notifReady,
+          }),
+        });
+      } catch {
+        // ignore telemetry sync failure
+      }
+    },
+    [token, batteryInfo, micReady, notifReady]
+  );
 
   const triggerPhoneAlarm = useCallback(
     (payload) => {
@@ -104,18 +188,18 @@ export default function PhoneAlarmPage() {
           'আপনার টাস্ক সময় হয়ে গেছে, আপনি আপনার টাস্ক কমপ্লিট করার জন্য রেডি।'
       );
 
-      // Deliver 2-3 sequential alert messages on the phone screen
-      const msgs = Array.isArray(payload.messages) && payload.messages.length
-        ? payload.messages
-        : [
-            `⏰ টাস্ক অ্যালার্ম: ${payload.title}`,
-            '🗣️ আপনার টাস্ক সময় হয়ে গেছে, আপনি আপনার টাস্ক কমপ্লিট করার জন্য রেডি।',
-          ];
+      const msgs =
+        Array.isArray(payload.messages) && payload.messages.length
+          ? payload.messages
+          : [
+              `⏰ টাস্ক অ্যালার্ম: ${payload.title}`,
+              '🗣️ আপনার টাস্ক সময় হয়ে গেছে, আপনি আপনার টাস্ক কমপ্লিট করার জন্য রেডি।',
+            ];
 
       msgs.forEach((msg, index) => {
         const timer = setTimeout(() => {
           setRevealedMessages((prev) => [...prev, msg]);
-        }, index * 1200);
+        }, index * 1100);
         msgTimersRef.current.push(timer);
       });
 
@@ -139,40 +223,146 @@ export default function PhoneAlarmPage() {
       return;
     }
 
-    // Unlock audio playback on mobile Chrome/Safari via user tap
     if (!audioRef.current) {
       audioRef.current = new Audio();
     }
     audioRef.current.muted = true;
     audioRef.current.src =
       'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-    audioRef.current.play()?.then(() => {
-      audioRef.current.pause();
-      audioRef.current.muted = false;
-    }).catch(() => {
-      audioRef.current.muted = false;
-    });
+    audioRef.current
+      .play()
+      ?.then(() => {
+        audioRef.current.pause();
+        audioRef.current.muted = false;
+      })
+      .catch(() => {
+        audioRef.current.muted = false;
+      });
 
     playAlarmPreview();
 
+    let nextNotif = notifReady;
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
+      try {
+        const perm = await Notification.requestPermission();
+        nextNotif = perm === 'granted';
+        setNotifReady(nextNotif);
+      } catch {
+        // ignore
+      }
+    }
+
+    let nextMic = micReady;
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((t) => t.stop());
+        nextMic = true;
+        setMicReady(true);
+      } catch {
+        nextMic = false;
+      }
     }
 
     if (typeof navigator !== 'undefined' && navigator.wakeLock?.request) {
-      navigator.wakeLock.request('screen').then((lock) => {
-        wakeLockRef.current = lock;
-      }).catch(() => {});
+      navigator.wakeLock
+        .request('screen')
+        .then((lock) => {
+          wakeLockRef.current = lock;
+        })
+        .catch(() => {});
+    }
+
+    // Register Service Worker + Web Push so phone stays reachable even when browser closes
+    if (
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window
+    ) {
+      if (!window.isSecureContext) {
+        setPushStatus('insecure-http');
+      } else {
+        try {
+          const reg = await navigator.serviceWorker.register('/sw.js');
+          await navigator.serviceWorker.ready;
+          const keyRes = await fetch(
+            `${API_BASE_URL}/settings/phone-vapid-key?token=${encodeURIComponent(token)}`
+          );
+          if (keyRes.ok) {
+            const { publicKey } = await keyRes.json();
+            let sub = await reg.pushManager.getSubscription();
+            if (!sub && publicKey) {
+              sub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(publicKey),
+              });
+            }
+            if (sub) {
+              await fetch(`${API_BASE_URL}/settings/phone-push-subscribe`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  token,
+                  subscription: sub.toJSON(),
+                  deviceName: detectDeviceName(),
+                }),
+              });
+              setPushStatus('active');
+            }
+          }
+        } catch {
+          setPushStatus(Notification.permission === 'denied' ? 'denied' : 'unsupported');
+        }
+      }
+    } else {
+      setPushStatus('unsupported');
     }
 
     setActivated(true);
+    const speakParam = searchParams.get('speak');
+    if (speakParam) {
+      speakBanglaOnPhone(speakParam);
+    }
+    setTimeout(() => reportPhoneStatus({ micReady: nextMic, notifReady: nextNotif }), 600);
   };
+
+  useEffect(() => {
+    if (!activated || typeof navigator === 'undefined' || !navigator.getBattery) return undefined;
+    let batteryObj = null;
+
+    const syncBattery = () => {
+      if (!batteryObj) return;
+      const level = Math.round(batteryObj.level * 100);
+      const charging = Boolean(batteryObj.charging);
+      setBatteryInfo({ level, charging });
+      reportPhoneStatus({ battery: level, charging });
+    };
+
+    navigator
+      .getBattery()
+      .then((b) => {
+        batteryObj = b;
+        syncBattery();
+        b.addEventListener('levelchange', syncBattery);
+        b.addEventListener('chargingchange', syncBattery);
+      })
+      .catch(() => {});
+
+    return () => {
+      if (batteryObj) {
+        batteryObj.removeEventListener('levelchange', syncBattery);
+        batteryObj.removeEventListener('chargingchange', syncBattery);
+      }
+    };
+  }, [activated, reportPhoneStatus]);
 
   useEffect(() => {
     if (!activated || !token) return undefined;
 
+    const deviceName = encodeURIComponent(detectDeviceName());
+    const clientId = encodeURIComponent(clientIdRef.current);
     const es = new EventSource(
-      `${API_BASE_URL}/settings/phone-stream?token=${encodeURIComponent(token)}`
+      `${API_BASE_URL}/settings/phone-stream?token=${encodeURIComponent(token)}&clientId=${clientId}&deviceName=${deviceName}`
     );
 
     es.addEventListener('connected', (event) => {
@@ -184,26 +374,60 @@ export default function PhoneAlarmPage() {
       } catch {
         // ignore
       }
+      reportPhoneStatus();
     });
 
     es.addEventListener('alarm', (event) => {
       try {
-        const payload = JSON.parse(event.data);
-        triggerPhoneAlarm(payload);
+        triggerPhoneAlarm(JSON.parse(event.data));
       } catch {
-        // ignore malformed payload
+        // ignore
       }
+    });
+
+    es.addEventListener('remote-ring', (event) => {
+      try {
+        triggerPhoneAlarm(JSON.parse(event.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('speak-message', (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate([250, 120, 250]);
+        }
+        setChatExchanges((prev) => [
+          ...prev,
+          { role: 'assistant', content: `📢 ল্যাপটপ থেকে মেসেজ: ${payload.message}` },
+        ]);
+        speakBanglaOnPhone(payload.voiceText || payload.message);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('stop-alarm', () => {
+      stopAlarmPlayback();
+      setActiveAlarm(null);
     });
 
     es.onerror = () => {
       setConnected(false);
     };
 
+    const statusHeartbeat = setInterval(() => {
+      reportPhoneStatus();
+    }, 20000);
+
     return () => {
+      clearInterval(statusHeartbeat);
       es.close();
       setConnected(false);
     };
-  }, [activated, token, triggerPhoneAlarm]);
+  }, [activated, token, triggerPhoneAlarm, speakBanglaOnPhone, stopAlarmPlayback, reportPhoneStatus]);
 
   useEffect(() => {
     return () => {
@@ -235,9 +459,71 @@ export default function PhoneAlarmPage() {
     }
   };
 
+  const handlePhoneChat = async (text) => {
+    const clean = String(text || '').trim();
+    if (!clean || sendingChat) return;
+
+    setSendingChat(true);
+    setChatExchanges((prev) => [...prev, { role: 'user', content: clean }]);
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/settings/phone-chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, conversationId, message: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || 'Assistant request failed');
+
+      if (data.conversationId) setConversationId(data.conversationId);
+      const reply = data.reply || '';
+      setChatExchanges((prev) => [...prev, { role: 'assistant', content: reply }]);
+      if (reply) speakBanglaOnPhone(reply);
+    } catch (err) {
+      setError(err.message || 'Could not reach assistant.');
+    } finally {
+      setSendingChat(false);
+    }
+  };
+
+  const togglePhoneMic = () => {
+    const SpeechRec =
+      typeof window !== 'undefined' &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+    if (!SpeechRec) {
+      setError('এই ব্রাউজারে সরাসরি স্পিচ রেকগনিশন নেই; নিচের টেক্সট বক্সে লিখুন অথবা HTTPS ব্যবহার করুন।');
+      return;
+    }
+
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'bn-BD';
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.onstart = () => setIsListening(true);
+      rec.onend = () => setIsListening(false);
+      rec.onerror = () => setIsListening(false);
+      rec.onresult = (e) => {
+        const spoken = e.results?.[0]?.[0]?.transcript?.trim();
+        if (spoken) handlePhoneChat(spoken);
+      };
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#070B14] hud-grid-bg text-[#F8FAFC] flex items-center justify-center p-4">
-      <div className="jarvis-glass w-full max-w-md rounded-3xl p-6 space-y-6 border-[#00D9FF]/30">
+      <div className="jarvis-glass w-full max-w-md rounded-3xl p-6 space-y-5 border-[#00D9FF]/30">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#00D9FF]/15 border border-[#00D9FF]/40 flex items-center justify-center text-[#00D9FF]">
@@ -245,7 +531,7 @@ export default function PhoneAlarmPage() {
             </div>
             <div>
               <h1 className="font-display text-lg font-bold text-white">
-                Phone Alarm Companion
+                Phone Link &amp; Alarm
               </h1>
               <p className="text-xs text-[#94A3B8]">
                 {userName ? `Connected for ${userName}` : 'Personal Assistant Sync'}
@@ -265,6 +551,51 @@ export default function PhoneAlarmPage() {
           </span>
         </div>
 
+        {/* Live Phone Permissions & Telemetry Badges */}
+        {activated && (
+          <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+            {batteryInfo.level !== null && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#0D1424] border border-white/10 px-2.5 py-1 text-[#00D9FF]">
+                <Battery className="w-3.5 h-3.5" />
+                {batteryInfo.level}%{batteryInfo.charging ? ' ⚡' : ''}
+              </span>
+            )}
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
+                micReady
+                  ? 'bg-[#22C55E]/10 border-[#22C55E]/35 text-[#22C55E]'
+                  : 'bg-white/5 border-white/10 text-[#94A3B8]'
+              }`}
+            >
+              Mic: {micReady ? 'Allowed' : 'Prompt/HTTP'}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
+                notifReady
+                  ? 'bg-[#22C55E]/10 border-[#22C55E]/35 text-[#22C55E]'
+                  : 'bg-white/5 border-white/10 text-[#94A3B8]'
+              }`}
+            >
+              Alert: {notifReady ? 'Allowed' : 'In-App'}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 ${
+                pushStatus === 'active'
+                  ? 'bg-[#22C55E]/10 border-[#22C55E]/35 text-[#22C55E]'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+              }`}
+            >
+              Background: {pushStatus === 'active' ? 'Browser-Closed OK' : pushStatus === 'insecure-http' ? 'Needs HTTPS' : 'Tab Open'}
+            </span>
+          </div>
+        )}
+
+        {activated && pushStatus === 'insecure-http' && (
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-200 leading-relaxed">
+            <strong>ব্রাউজার বন্ধ থাকলেও ব্যাকগ্রাউন্ড পুশ পেতে:</strong> মোবাইল Chrome নিরাপত্তার কারণে কেবল <code>https://</code> লিংকে (যেমন Cloudflare Tunnel / ngrok) অথবা Chrome flag-এ Service Worker পুশ চালু করতে দেয়। অথবা Twilio SMS/Call সেটআপ করলে ইন্টারনেট/ব্রাউজার ছাড়াই ফোনে কল ও মেসেজ যাবে।
+          </div>
+        )}
+
         {error && (
           <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-200">
             {error}
@@ -274,7 +605,7 @@ export default function PhoneAlarmPage() {
         {!activated ? (
           <div className="space-y-4 text-center py-4">
             <p className="text-sm text-[#94A3B8] leading-relaxed">
-              ফোনে কোনো অ্যাপ ইনস্টল না করেই ল্যাপটপের টাস্ক অ্যালার্ম, বাংলা ভয়েস এবং মেসেজ পেতে নিচের বাটনে ট্যাপ করুন:
+              ফোনে কোনো অ্যাপ ইনস্টল না করেই ল্যাপটপের সাথে ফোনের অডিও, অ্যালার্ম, বাংলা ভয়েস, নোটিফিকেশন ও অ্যাসিস্ট্যান্ট লিংক চালু করতে নিচের বাটনে ট্যাপ করুন:
             </p>
             <button
               type="button"
@@ -282,7 +613,7 @@ export default function PhoneAlarmPage() {
               className="jarvis-btn-primary w-full py-3.5 text-base"
             >
               <Volume2 className="w-5 h-5" />
-              Activate Phone Alarm &amp; Bangla Voice
+              Grant Phone Access &amp; Activate
             </button>
           </div>
         ) : activeAlarm ? (
@@ -349,12 +680,72 @@ export default function PhoneAlarmPage() {
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl border border-[#00D9FF]/20 bg-[#0D1424]/70 p-6 text-center space-y-2">
-            <BellRing className="w-8 h-8 text-[#22C55E] mx-auto animate-pulse" />
-            <p className="text-sm font-medium text-white">Phone Alarm &amp; Bangla Voice Ready</p>
+          <div className="rounded-2xl border border-[#00D9FF]/20 bg-[#0D1424]/70 p-5 text-center space-y-2">
+            <BellRing className="w-7 h-7 text-[#22C55E] mx-auto animate-pulse" />
+            <p className="text-sm font-medium text-white">Phone Linked &amp; Ready</p>
             <p className="text-xs text-[#94A3B8]">
-              ল্যাপটপে টাস্কের সময় হলেই এই ফোনে অ্যালার্ম বাজবে, মেসেজ আসবে এবং বাংলায় বলবে।
+              ল্যাপটপে টাস্কের সময় হলে বা রিমোট কমান্ড পাঠালে ফোনে অ্যালার্ম বাজবে ও বাংলা ভয়েস বলবে।
             </p>
+          </div>
+        )}
+
+        {/* Two-way Assistant Chat / Voice from Phone */}
+        {activated && (
+          <div className="pt-2 border-t border-white/10 space-y-3">
+            {chatExchanges.length > 0 && (
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {chatExchanges.slice(-6).map((item, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-xl px-3 py-2 text-xs ${
+                      item.role === 'user'
+                        ? 'bg-[#00D9FF]/15 border border-[#00D9FF]/30 ml-6 text-white'
+                        : 'bg-[#0D1424] border border-white/10 mr-6 text-[#E2E8F0]'
+                    }`}
+                  >
+                    {item.content}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!chatInput.trim()) return;
+                const txt = chatInput;
+                setChatInput('');
+                handlePhoneChat(txt);
+              }}
+              className="flex items-center gap-2"
+            >
+              <button
+                type="button"
+                onClick={togglePhoneMic}
+                className={`p-2.5 rounded-xl border shrink-0 ${
+                  isListening
+                    ? 'bg-[#22C55E]/20 border-[#22C55E] text-[#22C55E]'
+                    : 'bg-[#111C30] border-[#00D9FF]/25 text-[#94A3B8]'
+                }`}
+                title="Speak from phone"
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Ask Personal Assistant from phone..."
+                className="jarvis-input py-2 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={!chatInput.trim() || sendingChat}
+                className="jarvis-btn-primary py-2 px-3 shrink-0"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
           </div>
         )}
       </div>

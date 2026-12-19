@@ -8,6 +8,7 @@ backend/node_modules/
 .env.local
 .env.*.local
 backend/.env
+backend/config/vapid.json
 frontend/.env
 
 # Build outputs

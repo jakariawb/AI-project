@@ -61,6 +61,10 @@ const assistantSettingsSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    phonePushSubscriptions: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
     ntfyTopic: {
       type: String,
       default: '',

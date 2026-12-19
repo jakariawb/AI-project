@@ -398,7 +398,7 @@ export default function SettingsPage() {
                 Direct Phone Web Link (ফোনে কোনো অ্যাপ ইনস্টল ছাড়াই)
               </p>
               <span className="text-[11px] font-mono text-[#22C55E]">
-                Connected Phones: {phoneLinkData?.connectedCount || 0}
+                Live: {phoneLinkData?.connectedCount || 0} • Background Push: {phoneLinkData?.pushSubscribersCount || 0}
               </span>
             </div>
             <p className="text-xs text-[#94A3B8]">
@@ -425,6 +425,20 @@ export default function SettingsPage() {
                   {copiedPhoneLink ? <Check className="w-3.5 h-3.5 text-[#22C55E]" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedPhoneLink ? 'Copied' : 'Copy'}
                 </button>
+              </div>
+            )}
+            {phoneLinkData?.connectedPhones?.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {phoneLinkData.connectedPhones.map((p) => (
+                  <span
+                    key={p.clientId}
+                    className="rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/35 px-2.5 py-1 text-[11px] font-mono text-[#22C55E]"
+                  >
+                    {p.deviceName}
+                    {p.battery !== null ? ` • ${p.battery}%` : ''}
+                    {p.micReady ? ' • Mic Ready' : ''}
+                  </span>
+                ))}
               </div>
             )}
           </div>

@@ -19,11 +19,17 @@ import {
 } from '../services/alarmSchedulerService.js';
 import {
   registerPhoneClient,
+  updatePhoneClientStatus,
+  getConnectedPhones,
   pushAlarmToPhoneClients,
+  pushEventToPhoneClients,
   getConnectedPhoneCount,
   getLanIpv4Addresses,
 } from '../services/phoneHubService.js';
 import { synthesizeSpeechBuffer } from '../services/ttsService.js';
+import { transcribeAudioBuffer } from '../services/sttService.js';
+import { generateAssistantReply } from '../services/aiService.js';
+import { getVapidPublicKey, sendWebPushToUser } from '../services/webPushService.js';
 
 export const getSettings = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id).select('-password').lean();
@@ -259,12 +265,21 @@ export const testPhoneAlarm = asyncHandler(async (req, res) => {
     isTest: true,
   });
 
+  const webPushTest = await sendWebPushToUser(req.user._id, {
+    type: 'alarm',
+    id: `test-${Date.now()}`,
+    title: '⏰ টেস্ট টাস্ক অ্যালার্ম',
+    body: BANGLA_TASK_READY_VOICE,
+    messages,
+    voiceText: BANGLA_TASK_READY_VOICE,
+  }).catch(() => ({ sent: 0 }));
+
   const hasExternal =
     Boolean(String(phoneNumber).trim() && isTwilioConfigured()) ||
     Boolean(String(ntfyTopic).trim()) ||
     Boolean(String(telegramBotToken).trim() && String(telegramChatId).trim());
 
-  if (pushedPhones === 0 && !hasExternal) {
+  if (pushedPhones === 0 && webPushTest.sent === 0 && !hasExternal) {
     throw new ApiError(
       400,
       'ফোনে কানেক্ট করতে আপনার ফোনের ব্রাউজারে Phone Link খুলুন অথবা Twilio/ntfy/Telegram সেটআপ করুন।'
@@ -288,7 +303,7 @@ export const testPhoneAlarm = asyncHandler(async (req, res) => {
   }
 
   const externalSent = result.smsSent > 0 || result.voiceCall || result.ntfy || result.telegram;
-  if (pushedPhones === 0 && !externalSent) {
+  if (pushedPhones === 0 && webPushTest.sent === 0 && !externalSent) {
     throw new ApiError(
       502,
       `Phone alarm failed: ${result.errors.join(', ') || 'No connected phone or active gateway'}`
@@ -298,10 +313,11 @@ export const testPhoneAlarm = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     pushedPhones,
+    webPushSent: webPushTest.sent,
     result,
     message:
-      pushedPhones > 0
-        ? `Phone browser (${pushedPhones}) ও অ্যালার্ম টেস্ট পাঠানো হয়েছে!`
+      pushedPhones > 0 || webPushTest.sent > 0
+        ? `Phone (${pushedPhones} live, ${webPushTest.sent} background push) ও অ্যালার্ম পাঠানো হয়েছে!`
         : 'Test phone alarm message & voice sent!',
   });
 });
@@ -341,7 +357,111 @@ export const getPhoneCompanionLink = asyncHandler(async (req, res) => {
     urls: urls.length > 0 ? urls : [localUrl],
     localUrl,
     connectedCount: getConnectedPhoneCount(req.user._id),
+    connectedPhones: getConnectedPhones(req.user._id),
+    pushSubscribersCount: req.user.assistantSettings?.phonePushSubscriptions?.length || 0,
     twilioConfigured: isTwilioConfigured(),
+  });
+});
+
+export const sendPhoneCommand = asyncHandler(async (req, res) => {
+  const { action = 'ring', message = '' } = req.body || {};
+  const count = getConnectedPhoneCount(req.user._id);
+  const pushSubsCount = req.user.assistantSettings?.phonePushSubscriptions?.length || 0;
+  if (count === 0 && pushSubsCount === 0) {
+    throw new ApiError(400, 'কোনো ফোন এই মুহূর্তে Phone Alarm Link-এ কানেক্টেড বা সাবস্ক্রাইব করা নেই।');
+  }
+
+  if (action === 'stop') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'stop-alarm', { ts: Date.now() });
+    return res.json({ success: true, delivered, message: 'Phone alarm stopped.' });
+  }
+
+  if (action === 'speak') {
+    const cleanMsg = String(message || '').trim();
+    if (!cleanMsg) {
+      throw new ApiError(400, 'Message text is required.');
+    }
+    const delivered = pushEventToPhoneClients(req.user._id, 'speak-message', {
+      id: `msg-${Date.now()}`,
+      message: cleanMsg,
+      voiceText: cleanMsg,
+      ts: new Date().toISOString(),
+    });
+    const pushRes = await sendWebPushToUser(req.user._id, {
+      type: 'speak',
+      title: '📢 Personal Assistant Message',
+      body: cleanMsg,
+      voiceText: cleanMsg,
+    }).catch(() => ({ sent: 0 }));
+    return res.json({
+      success: true,
+      delivered,
+      pushSent: pushRes.sent,
+      message: `Sent voice message (live: ${delivered}, background push: ${pushRes.sent}).`,
+    });
+  }
+
+  const ringText = String(message || '').trim() || BANGLA_TASK_READY_VOICE;
+  const delivered = pushEventToPhoneClients(req.user._id, 'remote-ring', {
+    id: `ring-${Date.now()}`,
+    itemType: 'task',
+    title: 'ল্যাপটপ থেকে ফোন অ্যালার্ম',
+    description: ringText,
+    reminderAt: new Date().toISOString(),
+    voiceText: ringText,
+    messages: [
+      '📱 ল্যাপটপ থেকে রিমোট ফোন অ্যালার্ম পাঠানো হয়েছে!',
+      `🗣️ ${ringText}`,
+    ],
+  });
+  const pushRes = await sendWebPushToUser(req.user._id, {
+    type: 'alarm',
+    title: '⏰ ল্যাপটপ থেকে ফোন অ্যালার্ম',
+    body: ringText,
+    voiceText: ringText,
+  }).catch(() => ({ sent: 0 }));
+
+  res.json({
+    success: true,
+    delivered,
+    pushSent: pushRes.sent,
+    message: `Ringing phone (live: ${delivered}, background push: ${pushRes.sent}).`,
+  });
+});
+
+export const getPhoneVapidKey = asyncHandler(async (req, res) => {
+  await verifyPhoneCompanionToken(req.query.token);
+  res.json({
+    success: true,
+    publicKey: getVapidPublicKey(),
+  });
+});
+
+export const subscribePhonePush = asyncHandler(async (req, res) => {
+  const { token, subscription, deviceName = 'Phone Browser' } = req.body || {};
+  const user = await verifyPhoneCompanionToken(token);
+
+  if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+    throw new ApiError(400, 'Valid Web Push subscription is required.');
+  }
+
+  const existing = Array.isArray(user.assistantSettings?.phonePushSubscriptions)
+    ? user.assistantSettings.phonePushSubscriptions
+    : [];
+  const filtered = existing.filter((s) => s.endpoint !== subscription.endpoint);
+  filtered.push({
+    endpoint: subscription.endpoint,
+    keys: subscription.keys,
+    deviceName: String(deviceName).slice(0, 80),
+    updatedAt: new Date().toISOString(),
+  });
+
+  user.assistantSettings.phonePushSubscriptions = filtered.slice(-5);
+  await user.save();
+
+  res.json({
+    success: true,
+    count: user.assistantSettings.phonePushSubscriptions.length,
   });
 });
 
@@ -354,9 +474,13 @@ export const phoneAlarmStream = async (req, res, next) => {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    const unregister = registerPhoneClient(user._id, res);
+    const { clientId, unregister } = registerPhoneClient(user._id, res, req.query.clientId, {
+      deviceName: req.query.deviceName || 'Phone Browser',
+    });
+
     res.write(
       `event: connected\ndata: ${JSON.stringify({
+        clientId,
         userName: user.name,
         connectedCount: getConnectedPhoneCount(user._id),
       })}\n\n`
@@ -376,6 +500,78 @@ export const phoneAlarmStream = async (req, res, next) => {
     next(err);
   }
 };
+
+export const phoneUpdateStatus = asyncHandler(async (req, res) => {
+  const { token, clientId, deviceName, battery, charging, micReady, notifReady } = req.body || {};
+  const user = await verifyPhoneCompanionToken(token);
+  const updated = updatePhoneClientStatus(user._id, clientId, {
+    deviceName,
+    battery,
+    charging,
+    micReady,
+    notifReady,
+  });
+  res.json({ success: true, updated });
+});
+
+export const phoneVoiceChat = asyncHandler(async (req, res) => {
+  const { token, conversationId = null, message = '' } = req.body || {};
+  const user = await verifyPhoneCompanionToken(token);
+  const trimmed = String(message || '').trim();
+  if (!trimmed) {
+    throw new ApiError(400, 'Message cannot be empty.');
+  }
+
+  let conversation;
+  if (conversationId && isValidObjectId(conversationId)) {
+    conversation = await Conversation.findOne({ _id: conversationId, userId: user._id });
+  }
+  if (!conversation) {
+    conversation = await Conversation.create({
+      userId: user._id,
+      title: `Phone Voice: ${trimmed.slice(0, 40)}`,
+      messages: [],
+    });
+  }
+
+  conversation.messages.push({ role: 'user', content: trimmed });
+
+  const reply = await generateAssistantReply({
+    user,
+    conversationMessages: conversation.messages,
+    userMessage: trimmed,
+  });
+
+  conversation.messages.push({
+    role: 'assistant',
+    content: reply.content,
+    metadata: reply.metadata,
+  });
+  await conversation.save();
+
+  res.json({
+    success: true,
+    conversationId: conversation._id,
+    reply: reply.content,
+  });
+});
+
+export const phoneSpeechToText = asyncHandler(async (req, res) => {
+  const token = req.body?.token || req.query?.token;
+  await verifyPhoneCompanionToken(token);
+  if (!req.file || !req.file.buffer?.length) {
+    throw new ApiError(400, 'Audio file is required.');
+  }
+
+  const result = await transcribeAudioBuffer({
+    buffer: req.file.buffer,
+    originalName: req.file.originalname || 'speech.wav',
+    mimeType: req.file.mimetype || 'audio/wav',
+    lang: req.body?.lang || 'auto',
+  });
+
+  res.json({ success: true, ...result });
+});
 
 export const phoneAlarmTts = asyncHandler(async (req, res) => {
   const token = req.body?.token || req.query?.token;
