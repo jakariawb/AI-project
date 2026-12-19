@@ -41,6 +41,44 @@ const assistantSettingsSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    phoneNotifyEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    phoneNumber: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 30,
+    },
+    phoneSmsCount: {
+      type: Number,
+      default: 3,
+      min: 1,
+      max: 5,
+    },
+    phoneVoiceCallEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    ntfyTopic: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 120,
+    },
+    telegramBotToken: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 160,
+    },
+    telegramChatId: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 80,
+    },
     customInstructions: {
       type: String,
       default: '',

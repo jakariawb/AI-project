@@ -16,6 +16,25 @@ const VAD_SILENCE_MS = 1150;
 const VAD_MIN_SPEECH_MS = 320;
 const VAD_MAX_UTTERANCE_MS = 25000;
 const VAD_PREROLL_FRAMES = 8;
+const VOICE_BAND_COUNT = 9;
+const ZERO_BANDS = Array(VOICE_BAND_COUNT).fill(0);
+
+const computeFrameBands = (samples, bandCount = VOICE_BAND_COUNT) => {
+  if (!samples || samples.length === 0) return ZERO_BANDS;
+  const step = Math.max(1, Math.floor(samples.length / bandCount));
+  const bands = [];
+  for (let b = 0; b < bandCount; b += 1) {
+    let sumSq = 0;
+    const start = b * step;
+    const end = Math.min(samples.length, start + step);
+    for (let i = start; i < end; i += 1) {
+      sumSq += samples[i] * samples[i];
+    }
+    const rms = end > start ? Math.sqrt(sumSq / (end - start)) : 0;
+    bands.push(Math.min(1, rms * 14));
+  }
+  return bands;
+};
 
 const cleanTextForSpeech = (text = '') => {
   return String(text)
@@ -89,6 +108,7 @@ export const useVoiceAssistant = ({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [voiceBands, setVoiceBands] = useState(ZERO_BANDS);
   const [transcript, setTranscript] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
   const [voices, setVoices] = useState([]);
@@ -104,6 +124,11 @@ export const useVoiceAssistant = ({
   const speechResolveRef = useRef(null);
   const watchdogRef = useRef(null);
   const resumeTimerRef = useRef(null);
+  const ttsAudioCtxRef = useRef(null);
+  const ttsAnalyserRef = useRef(null);
+  const ttsMediaSourceRef = useRef(null);
+  const ttsMeterTimerRef = useRef(null);
+  const synthPulseRef = useRef(0);
 
   const isListeningRef = useRef(false);
   const isSpeakingRef = useRef(false);
@@ -162,13 +187,108 @@ export const useVoiceAssistant = ({
     };
   }, [browserSynthesisSupported]);
 
+  const stopVoiceMeter = useCallback(() => {
+    if (ttsMeterTimerRef.current) {
+      clearInterval(ttsMeterTimerRef.current);
+      ttsMeterTimerRef.current = null;
+    }
+    synthPulseRef.current = 0;
+    setAudioLevel(0);
+    setVoiceBands(ZERO_BANDS);
+  }, []);
+
+  const ensureTtsAnalyser = useCallback((audioEl) => {
+    if (typeof window === 'undefined' || !audioEl) return null;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!ttsAudioCtxRef.current) {
+        ttsAudioCtxRef.current = new AudioCtx();
+      }
+      if (ttsAudioCtxRef.current.state === 'suspended') {
+        ttsAudioCtxRef.current.resume().catch(() => {});
+      }
+      if (!ttsMediaSourceRef.current) {
+        const source = ttsAudioCtxRef.current.createMediaElementSource(audioEl);
+        const analyser = ttsAudioCtxRef.current.createAnalyser();
+        analyser.fftSize = 64;
+        analyser.smoothingTimeConstant = 0.72;
+        source.connect(analyser);
+        analyser.connect(ttsAudioCtxRef.current.destination);
+        ttsMediaSourceRef.current = source;
+        ttsAnalyserRef.current = analyser;
+      }
+      return ttsAnalyserRef.current;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const startTtsAnalyserMeter = useCallback(
+    (audioEl, sessionId) => {
+      stopVoiceMeter();
+      const analyser = ensureTtsAnalyser(audioEl);
+      if (!analyser) return;
+
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      ttsMeterTimerRef.current = setInterval(() => {
+        if (speechSessionRef.current !== sessionId || !isSpeakingRef.current) {
+          stopVoiceMeter();
+          return;
+        }
+        analyser.getByteFrequencyData(bins);
+        const usable = bins.slice(1, Math.min(bins.length, 19));
+        let sum = 0;
+        for (let i = 0; i < usable.length; i += 1) {
+          sum += usable[i];
+        }
+        const avg = usable.length ? sum / (usable.length * 255) : 0;
+        const level = Math.min(1, avg * 2.1);
+
+        const bands = [];
+        for (let b = 0; b < VOICE_BAND_COUNT; b += 1) {
+          const idx = Math.min(usable.length - 1, Math.floor((b * usable.length) / VOICE_BAND_COUNT));
+          bands.push(Math.min(1, (usable[idx] / 255) * 1.65));
+        }
+
+        setAudioLevel(level);
+        setVoiceBands(bands);
+      }, 55);
+    },
+    [ensureTtsAnalyser, stopVoiceMeter]
+  );
+
+  const startSynthPulseMeter = useCallback(
+    (sessionId) => {
+      stopVoiceMeter();
+      synthPulseRef.current = 0.55;
+      ttsMeterTimerRef.current = setInterval(() => {
+        if (speechSessionRef.current !== sessionId || !isSpeakingRef.current) {
+          stopVoiceMeter();
+          return;
+        }
+        synthPulseRef.current = Math.max(0.12, synthPulseRef.current * 0.8);
+        const base = synthPulseRef.current;
+        const bands = Array.from({ length: VOICE_BAND_COUNT }, (_, idx) => {
+          const centerWeight = 1 - Math.abs(idx - (VOICE_BAND_COUNT - 1) / 2) * 0.12;
+          return Math.min(1, Math.max(0.08, base * centerWeight * (0.75 + Math.random() * 0.5)));
+        });
+        setAudioLevel(base);
+        setVoiceBands(bands);
+      }, 65);
+    },
+    [stopVoiceMeter]
+  );
+
   const setSpeakingState = useCallback((val) => {
     isSpeakingRef.current = val;
     setIsSpeaking(val);
     if (val) {
       vadGateOpenRef.current = false;
+    } else {
+      stopVoiceMeter();
     }
-  }, []);
+  }, [stopVoiceMeter]);
 
   const resolvePendingSpeech = useCallback(() => {
     if (speechResolveRef.current) {
@@ -199,6 +319,7 @@ export const useVoiceAssistant = ({
     vadPreRollRef.current = [];
     vadRecordingChunksRef.current = [];
     setAudioLevel(0);
+    setVoiceBands(ZERO_BANDS);
 
     if (vadProcessorRef.current) {
       try {
@@ -392,7 +513,8 @@ export const useVoiceAssistant = ({
         const inputData = event.inputBuffer.getChannelData(0);
         const copy = new Float32Array(inputData);
         const rms = computeRmsLevel(copy);
-        setAudioLevel(Math.min(1, rms * 12));
+        setAudioLevel(Math.min(1, rms * 14));
+        setVoiceBands(computeFrameBands(copy));
 
         const now = Date.now();
 
@@ -661,6 +783,7 @@ export const useVoiceAssistant = ({
           if (speechSessionRef.current === sessionId) {
             setSpeakingState(true);
             setVoiceError('');
+            startTtsAnalyserMeter(audio, sessionId);
           }
         };
         audio.onended = () => {
@@ -815,6 +938,13 @@ export const useVoiceAssistant = ({
               watchdogRef.current = null;
             }
             setSpeakingState(true);
+            startSynthPulseMeter(sessionId);
+          };
+
+          utterance.onboundary = () => {
+            if (speechSessionRef.current === sessionId) {
+              synthPulseRef.current = 0.72 + Math.random() * 0.28;
+            }
           };
 
           utterance.onend = () => {
@@ -870,6 +1000,11 @@ export const useVoiceAssistant = ({
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
       if (ttsAbortRef.current) ttsAbortRef.current.abort();
       if (sttAbortRef.current) sttAbortRef.current.abort();
+      stopVoiceMeter();
+      if (ttsAudioCtxRef.current) {
+        ttsAudioCtxRef.current.close().catch(() => {});
+        ttsAudioCtxRef.current = null;
+      }
       try {
         recognitionRef.current?.abort();
       } catch {
@@ -897,6 +1032,7 @@ export const useVoiceAssistant = ({
     isTranscribing,
     isMuted,
     audioLevel,
+    voiceBands,
     transcript,
     interimTranscript,
     voices,

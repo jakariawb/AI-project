@@ -93,8 +93,9 @@ const isOriginTrusted = (originUrl) => {
 };
 
 const configurePermissions = () => {
+  const allowedPermissions = new Set(['media', 'audioCapture', 'notifications']);
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
-    if ((permission === 'media' || permission === 'audioCapture') && isOriginTrusted(requestingOrigin)) {
+    if (allowedPermissions.has(permission) && isOriginTrusted(requestingOrigin)) {
       return true;
     }
     return false;
@@ -102,7 +103,7 @@ const configurePermissions = () => {
 
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents.getURL();
-    if ((permission === 'media' || permission === 'audioCapture') && isOriginTrusted(url)) {
+    if (allowedPermissions.has(permission) && isOriginTrusted(url)) {
       callback(true);
       return;
     }
@@ -123,11 +124,11 @@ const getLoginItemConfig = () => {
 const createTray = () => {
   if (tray) return;
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('NEXUS AI — Active Voice Assistant');
+  tray.setToolTip('Personal Assistant — Active Voice Assistant');
 
   const menu = Menu.buildFromTemplate([
     {
-      label: 'Open NEXUS AI',
+      label: 'Open Personal Assistant',
       click: () => {
         if (!mainWindow) return;
         mainWindow.show();
@@ -149,7 +150,7 @@ const createTray = () => {
     },
     { type: 'separator' },
     {
-      label: 'Quit NEXUS AI',
+      label: 'Quit Personal Assistant',
       click: () => {
         isQuitting = true;
         app.quit();
@@ -174,7 +175,7 @@ const createMainWindow = async () => {
     height: 780,
     minWidth: 820,
     minHeight: 600,
-    title: 'NEXUS AI — Personal Voice Assistant',
+    title: 'Personal Assistant',
     backgroundColor: '#070B14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

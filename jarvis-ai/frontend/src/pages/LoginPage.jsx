@@ -26,7 +26,7 @@ export default function LoginPage() {
 
     try {
       await login({ email, password });
-      showToast('Welcome back. NEXUS AI systems online.', 'success');
+      showToast('Welcome back. Personal Assistant systems online.', 'success');
       const from = location.state?.from;
       const target = from?.pathname ? `${from.pathname}${from.search || ''}` : '/dashboard';
       navigate(target, { replace: true });

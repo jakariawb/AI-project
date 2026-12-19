@@ -28,19 +28,39 @@ export const getTasks = asyncHandler(async (req, res) => {
   res.json({ success: true, tasks, summary });
 });
 
+const VALID_REPEAT_MODES = new Set(['none', 'daily', 'weekdays']);
+
+const parseOptionalDate = (val) => {
+  if (!val) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
 export const createTask = asyncHandler(async (req, res) => {
-  const { title, description = '', dueDate = null, reminderAt = null, priority = 'medium' } = req.body;
+  const {
+    title,
+    description = '',
+    dueDate = null,
+    reminderAt = null,
+    alarmEnabled,
+    alarmRepeat = 'none',
+    priority = 'medium',
+  } = req.body;
 
   if (!title || !String(title).trim()) {
     throw new ApiError(400, 'Task title is required.');
   }
 
+  const parsedReminder = parseOptionalDate(reminderAt);
   const task = await Task.create({
     userId: req.user._id,
     title: String(title).trim(),
     description: String(description).trim(),
-    dueDate: dueDate ? new Date(dueDate) : null,
-    reminderAt: reminderAt ? new Date(reminderAt) : null,
+    dueDate: parseOptionalDate(dueDate),
+    reminderAt: parsedReminder,
+    alarmEnabled: alarmEnabled !== undefined ? Boolean(alarmEnabled) : Boolean(parsedReminder),
+    alarmRepeat: VALID_REPEAT_MODES.has(alarmRepeat) ? alarmRepeat : 'none',
+    alarmTriggeredAt: null,
     priority: ['low', 'medium', 'high', 'urgent'].includes(priority) ? priority : 'medium',
   });
 
@@ -52,7 +72,17 @@ export const updateTask = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Invalid task ID.');
   }
 
-  const allowedFields = ['title', 'description', 'dueDate', 'reminderAt', 'status', 'priority'];
+  const allowedFields = [
+    'title',
+    'description',
+    'dueDate',
+    'reminderAt',
+    'alarmEnabled',
+    'alarmRepeat',
+    'alarmTriggeredAt',
+    'status',
+    'priority',
+  ];
   const updates = {};
   for (const field of allowedFields) {
     if (req.body[field] !== undefined) {
@@ -62,6 +92,28 @@ export const updateTask = asyncHandler(async (req, res) => {
 
   if (updates.title !== undefined && !String(updates.title).trim()) {
     throw new ApiError(400, 'Task title cannot be empty.');
+  }
+  if (updates.dueDate !== undefined) {
+    updates.dueDate = parseOptionalDate(updates.dueDate);
+  }
+  if (updates.reminderAt !== undefined) {
+    updates.reminderAt = parseOptionalDate(updates.reminderAt);
+    if (updates.alarmTriggeredAt === undefined) {
+      updates.alarmTriggeredAt = null;
+    }
+    updates.phoneNotifiedAt = null;
+  }
+  if (updates.alarmEnabled !== undefined) {
+    updates.alarmEnabled = Boolean(updates.alarmEnabled);
+    if (updates.alarmEnabled) {
+      updates.phoneNotifiedAt = null;
+    }
+  }
+  if (updates.alarmRepeat !== undefined && !VALID_REPEAT_MODES.has(updates.alarmRepeat)) {
+    updates.alarmRepeat = 'none';
+  }
+  if (updates.alarmTriggeredAt !== undefined) {
+    updates.alarmTriggeredAt = parseOptionalDate(updates.alarmTriggeredAt);
   }
 
   const task = await Task.findOneAndUpdate(
@@ -109,17 +161,30 @@ export const getNotes = asyncHandler(async (req, res) => {
 });
 
 export const createNote = asyncHandler(async (req, res) => {
-  const { title, content, tags = [], pinned = false } = req.body;
+  const {
+    title,
+    content,
+    tags = [],
+    pinned = false,
+    reminderAt = null,
+    alarmEnabled,
+    alarmRepeat = 'none',
+  } = req.body;
   if (!title || !String(title).trim() || !content || !String(content).trim()) {
     throw new ApiError(400, 'Note title and content are required.');
   }
 
+  const parsedReminder = parseOptionalDate(reminderAt);
   const note = await Note.create({
     userId: req.user._id,
     title: String(title).trim(),
     content: String(content),
     tags: sanitizeTags(tags),
     pinned: Boolean(pinned),
+    reminderAt: parsedReminder,
+    alarmEnabled: alarmEnabled !== undefined ? Boolean(alarmEnabled) : Boolean(parsedReminder),
+    alarmRepeat: VALID_REPEAT_MODES.has(alarmRepeat) ? alarmRepeat : 'none',
+    alarmTriggeredAt: null,
   });
 
   res.status(201).json({ success: true, note });
@@ -135,6 +200,25 @@ export const updateNote = asyncHandler(async (req, res) => {
   if (req.body.content !== undefined) updates.content = String(req.body.content);
   if (req.body.tags !== undefined) updates.tags = sanitizeTags(req.body.tags);
   if (req.body.pinned !== undefined) updates.pinned = Boolean(req.body.pinned);
+  if (req.body.reminderAt !== undefined) {
+    updates.reminderAt = parseOptionalDate(req.body.reminderAt);
+    if (req.body.alarmTriggeredAt === undefined) {
+      updates.alarmTriggeredAt = null;
+    }
+    updates.phoneNotifiedAt = null;
+  }
+  if (req.body.alarmEnabled !== undefined) {
+    updates.alarmEnabled = Boolean(req.body.alarmEnabled);
+    if (updates.alarmEnabled) {
+      updates.phoneNotifiedAt = null;
+    }
+  }
+  if (req.body.alarmRepeat !== undefined && VALID_REPEAT_MODES.has(req.body.alarmRepeat)) {
+    updates.alarmRepeat = req.body.alarmRepeat;
+  }
+  if (req.body.alarmTriggeredAt !== undefined) {
+    updates.alarmTriggeredAt = parseOptionalDate(req.body.alarmTriggeredAt);
+  }
 
   const note = await Note.findOneAndUpdate(
     { _id: req.params.id, userId: req.user._id },

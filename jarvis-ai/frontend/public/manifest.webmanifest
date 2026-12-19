@@ -1,0 +1,16 @@
+{
+  "name": "Personal Assistant",
+  "short_name": "Assistant",
+  "description": "Bilingual Bangla & English Personal AI Assistant with Voice & Task Alarms",
+  "start_url": "/voice",
+  "display": "standalone",
+  "background_color": "#070B14",
+  "theme_color": "#00D9FF",
+  "icons": [
+    {
+      "src": "/jarvis-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -205,6 +205,8 @@ export const JARVIS_TOOL_DEFINITIONS = [
           description: { type: 'string', description: 'Optional task details' },
           priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] },
           dueDate: { type: 'string', description: 'Optional ISO date string' },
+          reminderAt: { type: 'string', description: 'Optional ISO date-time string for alarm/reminder' },
+          alarmRepeat: { type: 'string', enum: ['none', 'daily', 'weekdays'], description: 'Alarm repeat schedule' },
         },
         required: ['title'],
       },
@@ -235,6 +237,8 @@ export const JARVIS_TOOL_DEFINITIONS = [
           title: { type: 'string' },
           content: { type: 'string' },
           tags: { type: 'array', items: { type: 'string' } },
+          reminderAt: { type: 'string', description: 'Optional ISO date-time string for note alarm' },
+          alarmRepeat: { type: 'string', enum: ['none', 'daily', 'weekdays'], description: 'Alarm repeat schedule' },
         },
         required: ['title', 'content'],
       },
@@ -360,14 +364,29 @@ export const executeJarvisTool = async (toolName, rawArgs, userId) => {
 
     case 'create_user_task': {
       if (!args.title) return { error: 'Task title is required.' };
+      const reminderDate = args.reminderAt ? new Date(args.reminderAt) : null;
+      const validReminder = reminderDate && !Number.isNaN(reminderDate.getTime()) ? reminderDate : null;
       const task = await Task.create({
         userId,
         title: String(args.title).slice(0, 200),
         description: args.description ? String(args.description).slice(0, 2000) : '',
         priority: ['low', 'medium', 'high', 'urgent'].includes(args.priority) ? args.priority : 'medium',
         dueDate: args.dueDate ? new Date(args.dueDate) : null,
+        reminderAt: validReminder,
+        alarmEnabled: Boolean(validReminder),
+        alarmRepeat: ['none', 'daily', 'weekdays'].includes(args.alarmRepeat) ? args.alarmRepeat : 'none',
       });
-      return { created: true, task: { id: task._id, title: task.title, priority: task.priority, status: task.status } };
+      return {
+        created: true,
+        task: {
+          id: task._id,
+          title: task.title,
+          priority: task.priority,
+          status: task.status,
+          reminderAt: task.reminderAt,
+          alarmEnabled: task.alarmEnabled,
+        },
+      };
     }
 
     case 'search_user_notes': {
@@ -394,13 +413,26 @@ export const executeJarvisTool = async (toolName, rawArgs, userId) => {
 
     case 'create_user_note': {
       if (!args.title || !args.content) return { error: 'Note title and content are required.' };
+      const reminderDate = args.reminderAt ? new Date(args.reminderAt) : null;
+      const validReminder = reminderDate && !Number.isNaN(reminderDate.getTime()) ? reminderDate : null;
       const note = await Note.create({
         userId,
         title: String(args.title).slice(0, 200),
         content: String(args.content).slice(0, 20000),
         tags: Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : [],
+        reminderAt: validReminder,
+        alarmEnabled: Boolean(validReminder),
+        alarmRepeat: ['none', 'daily', 'weekdays'].includes(args.alarmRepeat) ? args.alarmRepeat : 'none',
       });
-      return { created: true, note: { id: note._id, title: note.title } };
+      return {
+        created: true,
+        note: {
+          id: note._id,
+          title: note.title,
+          reminderAt: note.reminderAt,
+          alarmEnabled: note.alarmEnabled,
+        },
+      };
     }
 
     case 'get_weather': {

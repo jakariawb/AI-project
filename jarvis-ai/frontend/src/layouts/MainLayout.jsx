@@ -18,6 +18,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { healthService } from '../services/jarvisApi';
 import ParticleField from '../components/ParticleField';
+import AlarmMonitor from '../components/AlarmMonitor';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -105,7 +106,7 @@ export default function MainLayout() {
           </div>
           <div>
             <p className="font-display font-bold tracking-wide text-sm text-white">Personal Assistant</p>
-            <p className="text-[11px] font-mono text-[#00D9FF]/80">NEXUS AI</p>
+            <p className="text-[11px] font-mono text-[#00D9FF]/80">VOICE &amp; AI OS</p>
           </div>
         </div>
 
@@ -222,6 +223,7 @@ export default function MainLayout() {
           <Outlet />
         </div>
       </main>
+      <AlarmMonitor />
     </div>
   );
 }

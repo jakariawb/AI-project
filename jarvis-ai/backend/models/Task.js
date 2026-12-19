@@ -28,6 +28,23 @@ const taskSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    alarmEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    alarmRepeat: {
+      type: String,
+      enum: ['none', 'daily', 'weekdays'],
+      default: 'none',
+    },
+    alarmTriggeredAt: {
+      type: Date,
+      default: null,
+    },
+    phoneNotifiedAt: {
+      type: Date,
+      default: null,
+    },
     status: {
       type: String,
       enum: ['pending', 'in_progress', 'completed'],

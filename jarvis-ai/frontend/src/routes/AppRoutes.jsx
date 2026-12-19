@@ -12,12 +12,14 @@ import CodingPage from '../pages/CodingPage';
 import FilesPage from '../pages/FilesPage';
 import SearchPage from '../pages/SearchPage';
 import SettingsPage from '../pages/SettingsPage';
+import PhoneAlarmPage from '../pages/PhoneAlarmPage';
 
 export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/phone-alarm" element={<PhoneAlarmPage />} />
 
       <Route
         element={

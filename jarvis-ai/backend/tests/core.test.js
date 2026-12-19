@@ -7,7 +7,10 @@ import os from 'node:os';
 
 import app from '../app.js';
 import env from '../config/env.js';
-import { evaluateMathExpression } from '../services/toolService.js';
+import { evaluateMathExpression, JARVIS_TOOL_DEFINITIONS } from '../services/toolService.js';
+import { sendPhoneAlarmNotification, buildAlarmMessages, BANGLA_TASK_READY_VOICE } from '../services/alarmSchedulerService.js';
+import Task from '../models/Task.js';
+import Note from '../models/Note.js';
 import { validateEmail, validatePassword, sanitizeTags, isValidObjectId } from '../utils/validators.js';
 import { performWebSearch } from '../services/searchService.js';
 import { buildSystemPrompt, pickFallbackProactiveQuestion } from '../services/aiService.js';
@@ -140,6 +143,10 @@ test('Express API health, protected routes, validation, and 404 handling', async
 
     const notFoundRes = await fetch(`${baseUrl}/api/does-not-exist`);
     assert.equal(notFoundRes.status, 404);
+
+    const phonePageRes = await fetch(`${baseUrl}/phone-alarm?token=sample`);
+    assert.equal(phonePageRes.status, 200);
+    assert.match(phonePageRes.headers.get('content-type') || '', /text\/html/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -215,5 +222,110 @@ test('Proactive idle-question selector avoids repeating previously asked questio
     const next = pickFallbackProactiveQuestion(seen);
     assert.equal(seen.includes(next), false);
     seen.push(next);
+  }
+});
+
+test('Task and Note models and AI tools support alarm and repeat time fields', () => {
+  const taskDoc = new Task({
+    userId: '507f1f77bcf86cd799439011',
+    title: 'Evening meeting',
+    reminderAt: new Date('2026-12-19T18:00:00Z'),
+    alarmEnabled: true,
+    alarmRepeat: 'daily',
+  });
+  assert.equal(taskDoc.alarmEnabled, true);
+  assert.equal(taskDoc.alarmRepeat, 'daily');
+  assert.ok(taskDoc.reminderAt instanceof Date);
+
+  const noteDoc = new Note({
+    userId: '507f1f77bcf86cd799439011',
+    title: 'Medicine reminder',
+    content: 'Take vitamin at 9 PM',
+    reminderAt: new Date('2026-12-19T21:00:00Z'),
+    alarmEnabled: true,
+    alarmRepeat: 'weekdays',
+  });
+  assert.equal(noteDoc.alarmEnabled, true);
+  assert.equal(noteDoc.alarmRepeat, 'weekdays');
+
+  const createTaskTool = JARVIS_TOOL_DEFINITIONS.find((t) => t.function.name === 'create_user_task');
+  const createNoteTool = JARVIS_TOOL_DEFINITIONS.find((t) => t.function.name === 'create_user_note');
+  assert.ok(createTaskTool.function.parameters.properties.reminderAt);
+  assert.ok(createTaskTool.function.parameters.properties.alarmRepeat);
+  assert.ok(createNoteTool.function.parameters.properties.reminderAt);
+  assert.ok(createNoteTool.function.parameters.properties.alarmRepeat);
+});
+
+test('Phone alarm notifier dispatches urgent ntfy and Telegram messages cleanly', async () => {
+  const requests = [];
+  const mockFetch = async (url, init) => {
+    requests.push({ url, init });
+    return { ok: true, status: 200 };
+  };
+
+  const result = await sendPhoneAlarmNotification(
+    {
+      title: 'ওষুধ খাওয়ার সময়',
+      body: 'রাতের ডোজ',
+      itemType: 'task',
+      reminderAt: '2026-12-19T14:00:00Z',
+      ntfyTopic: 'https://ntfy.sh/nexus-jakaria-1234',
+      telegramBotToken: 'bot-token-test',
+      telegramChatId: '998877',
+    },
+    mockFetch
+  );
+
+  assert.equal(result.ntfy, true);
+  assert.equal(result.telegram, true);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].url, 'https://ntfy.sh/nexus-jakaria-1234');
+  assert.equal(requests[0].init.headers.Priority, 'urgent');
+  assert.match(requests[0].init.body, /টাস্ক অ্যালার্ম/);
+  assert.match(requests[1].url, /api\.telegram\.org\/botbot-token-test\/sendMessage/);
+});
+
+test('Phone alarm sends 3 sequential messages and Twilio Bangla voice call when configured', async () => {
+  const msgs = buildAlarmMessages({
+    title: 'প্রজেক্ট সাবমিশন',
+    itemType: 'task',
+    count: 3,
+  });
+  assert.equal(msgs.length, 3);
+  assert.ok(msgs.some((m) => m.includes(BANGLA_TASK_READY_VOICE)));
+
+  const prevSid = env.twilioAccountSid;
+  const prevTok = env.twilioAuthToken;
+  const prevFrom = env.twilioFromNumber;
+  env.twilioAccountSid = 'ACtest123';
+  env.twilioAuthToken = 'tokentest123';
+  env.twilioFromNumber = '+15550001111';
+
+  const calls = [];
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 201 };
+  };
+
+  try {
+    const res = await sendPhoneAlarmNotification(
+      {
+        title: 'প্রজেক্ট সাবমিশন',
+        itemType: 'task',
+        phoneNumber: '+8801700000000',
+        phoneSmsCount: 3,
+        phoneVoiceCallEnabled: true,
+      },
+      mockFetch
+    );
+    assert.equal(res.smsSent, 3);
+    assert.equal(res.voiceCall, true);
+    assert.equal(calls.length, 4); // 3 SMS + 1 Voice Call
+    assert.match(calls[3].url, /\/Calls\.json$/);
+    assert.match(decodeURIComponent(calls[3].init.body), /bn-IN/);
+  } finally {
+    env.twilioAccountSid = prevSid;
+    env.twilioAuthToken = prevTok;
+    env.twilioFromNumber = prevFrom;
   }
 });

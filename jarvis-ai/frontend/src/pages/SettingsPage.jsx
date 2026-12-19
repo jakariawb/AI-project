@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Settings, Save, Volume2, Trash2, AlertOctagon, Brain, MessageSquare } from 'lucide-react';
+import { Settings, Save, Volume2, Trash2, AlertOctagon, Brain, MessageSquare, Smartphone, BellRing, Copy, Check } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { settingsService } from '../services/jarvisApi';
@@ -39,6 +39,24 @@ export default function SettingsPage() {
     user?.assistantSettings?.continuousVoice !== false
   );
   const [windowsAutoStart, setWindowsAutoStart] = useState(false);
+  const [phoneNotifyEnabled, setPhoneNotifyEnabled] = useState(
+    Boolean(user?.assistantSettings?.phoneNotifyEnabled)
+  );
+  const [phoneNumber, setPhoneNumber] = useState(user?.assistantSettings?.phoneNumber || '');
+  const [phoneSmsCount, setPhoneSmsCount] = useState(user?.assistantSettings?.phoneSmsCount || 3);
+  const [phoneVoiceCallEnabled, setPhoneVoiceCallEnabled] = useState(
+    user?.assistantSettings?.phoneVoiceCallEnabled !== false
+  );
+  const [phoneLinkData, setPhoneLinkData] = useState(null);
+  const [copiedPhoneLink, setCopiedPhoneLink] = useState(false);
+  const [ntfyTopic, setNtfyTopic] = useState(user?.assistantSettings?.ntfyTopic || '');
+  const [telegramBotToken, setTelegramBotToken] = useState(
+    user?.assistantSettings?.telegramBotToken || ''
+  );
+  const [telegramChatId, setTelegramChatId] = useState(
+    user?.assistantSettings?.telegramChatId || ''
+  );
+  const [testingPhoneAlarm, setTestingPhoneAlarm] = useState(false);
   const [customInstructions, setCustomInstructions] = useState(
     user?.assistantSettings?.customInstructions || ''
   );
@@ -66,13 +84,22 @@ export default function SettingsPage() {
     setStreamingEnabled(user.assistantSettings?.streamingEnabled !== false);
     setAutoWelcome(user.assistantSettings?.autoWelcome !== false);
     setContinuousVoice(user.assistantSettings?.continuousVoice !== false);
+    setPhoneNotifyEnabled(Boolean(user.assistantSettings?.phoneNotifyEnabled));
+    setPhoneNumber(user.assistantSettings?.phoneNumber || '');
+    setPhoneSmsCount(user.assistantSettings?.phoneSmsCount || 3);
+    setPhoneVoiceCallEnabled(user.assistantSettings?.phoneVoiceCallEnabled !== false);
+    setNtfyTopic(user.assistantSettings?.ntfyTopic || '');
+    setTelegramBotToken(user.assistantSettings?.telegramBotToken || '');
+    setTelegramChatId(user.assistantSettings?.telegramChatId || '');
     setCustomInstructions(user.assistantSettings?.customInstructions || '');
   }, [user]);
 
   useEffect(() => {
     const desktop = typeof window !== 'undefined' ? window.nexusDesktop : null;
-    if (!desktop?.getAutoStart) return;
-    desktop.getAutoStart().then((enabled) => setWindowsAutoStart(Boolean(enabled))).catch(() => {});
+    if (desktop?.getAutoStart) {
+      desktop.getAutoStart().then((enabled) => setWindowsAutoStart(Boolean(enabled))).catch(() => {});
+    }
+    settingsService.getPhoneLink().then(setPhoneLinkData).catch(() => {});
   }, []);
 
   const handleSave = async (e) => {
@@ -92,6 +119,13 @@ export default function SettingsPage() {
           streamingEnabled,
           autoWelcome,
           continuousVoice,
+          phoneNotifyEnabled,
+          phoneNumber,
+          phoneSmsCount: Number(phoneSmsCount),
+          phoneVoiceCallEnabled,
+          ntfyTopic,
+          telegramBotToken,
+          telegramChatId,
           customInstructions,
         },
       });
@@ -273,7 +307,7 @@ export default function SettingsPage() {
                   onChange={(e) => setWindowsAutoStart(e.target.checked)}
                   className="rounded border-[#00D9FF]/40 bg-[#0D1424] text-[#00D9FF]"
                 />
-                Launch NEXUS AI on Windows Login
+                Launch Personal Assistant on Windows Login
               </label>
             )}
           </div>
@@ -337,6 +371,193 @@ export default function SettingsPage() {
               {voice.voiceError}
             </p>
           )}
+        </div>
+
+        {/* Phone Message & Alarm Notifications */}
+        <div className="pt-4 border-t border-white/10 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display font-semibold text-white text-sm flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-[#00D9FF]" />
+              Phone Message &amp; Alarm System
+            </h3>
+            <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={phoneNotifyEnabled}
+                onChange={(e) => setPhoneNotifyEnabled(e.target.checked)}
+                className="rounded border-[#00D9FF]/40 bg-[#0D1424] text-[#00D9FF]"
+              />
+              Send Task &amp; Note Alarms to Phone
+            </label>
+          </div>
+
+          {/* Direct Zero-App Phone Browser Sync */}
+          <div className="rounded-xl bg-[#0D1424]/80 border border-[#00D9FF]/25 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#00D9FF]">
+                Direct Phone Web Link (ফোনে কোনো অ্যাপ ইনস্টল ছাড়াই)
+              </p>
+              <span className="text-[11px] font-mono text-[#22C55E]">
+                Connected Phones: {phoneLinkData?.connectedCount || 0}
+              </span>
+            </div>
+            <p className="text-xs text-[#94A3B8]">
+              আপনার ফোন একই Wi-Fi-তে থাকলে নিচের লিংকটি ফোনের Chrome/Safari ব্রাউজারে খুলে <strong>Activate Phone Alarm</strong> চাপুন — টাস্কের সময় হলে ল্যাপটপ ও ফোন দুইটাতেই অ্যালার্ম বাজবে, বাংলায় ভয়েস বলবে এবং ২-৩টা মেসেজ দেখাবে।
+            </p>
+            {phoneLinkData?.urls?.[0] && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={phoneLinkData.urls[0]}
+                  className="jarvis-input py-1.5 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(phoneLinkData.urls[0]);
+                    setCopiedPhoneLink(true);
+                    setTimeout(() => setCopiedPhoneLink(false), 1800);
+                    showToast('Phone link copied!', 'success');
+                  }}
+                  className="jarvis-btn-secondary py-1.5 px-3 text-xs shrink-0"
+                >
+                  {copiedPhoneLink ? <Check className="w-3.5 h-3.5 text-[#22C55E]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedPhoneLink ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Personal Phone Number for Cellular SMS & Bangla Voice Call */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#94A3B8] mb-1">
+                Phone Number (with country code, e.g. +8801XXXXXXXXX)
+              </label>
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                placeholder="+8801XXXXXXXXX"
+                className="jarvis-input"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#94A3B8] mb-1">
+                Messages per Alarm
+              </label>
+              <select
+                value={phoneSmsCount}
+                onChange={(e) => setPhoneSmsCount(Number(e.target.value))}
+                className="jarvis-input"
+              >
+                <option value={2}>2 Messages</option>
+                <option value={3}>3 Messages</option>
+                <option value={4}>4 Messages</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-[#F8FAFC]">
+              <input
+                type="checkbox"
+                checked={phoneVoiceCallEnabled}
+                onChange={(e) => setPhoneVoiceCallEnabled(e.target.checked)}
+                className="rounded border-[#00D9FF]/40 bg-[#0D1424] text-[#00D9FF]"
+              />
+              Also Call Phone with Bangla Voice (requires Twilio in backend/.env)
+            </label>
+            <span className="font-mono">
+              Twilio Gateway: {phoneLinkData?.twilioConfigured ? 'READY' : 'Not Configured'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#94A3B8] mb-1">
+                Optional ntfy Topic (e.g. assistant-jakaria-4821)
+              </label>
+              <input
+                type="text"
+                value={ntfyTopic}
+                onChange={(e) => setNtfyTopic(e.target.value)}
+                placeholder="assistant-yourname-random"
+                className="jarvis-input"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const slug = (name || 'user').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'user';
+                  const rand = Math.floor(100000 + Math.random() * 900000);
+                  setNtfyTopic(`assistant-${slug}-${rand}`);
+                  setPhoneNotifyEnabled(true);
+                }}
+                className="jarvis-btn-secondary text-xs w-full"
+              >
+                Generate Topic
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#94A3B8] mb-1">
+                Telegram Bot Token (optional)
+              </label>
+              <input
+                type="password"
+                value={telegramBotToken}
+                onChange={(e) => setTelegramBotToken(e.target.value)}
+                placeholder="123456:ABC-DEF..."
+                className="jarvis-input"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#94A3B8] mb-1">
+                Telegram Chat ID (optional)
+              </label>
+              <input
+                type="text"
+                value={telegramChatId}
+                onChange={(e) => setTelegramChatId(e.target.value)}
+                placeholder="Your Telegram numeric chat ID"
+                className="jarvis-input"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-start">
+            <button
+              type="button"
+              disabled={testingPhoneAlarm}
+              onClick={async () => {
+                setTestingPhoneAlarm(true);
+                try {
+                  const res = await settingsService.testPhoneAlarm({
+                    phoneNumber,
+                    phoneSmsCount,
+                    phoneVoiceCallEnabled,
+                    ntfyTopic,
+                    telegramBotToken,
+                    telegramChatId,
+                  });
+                  showToast(res.message || 'Test phone alarm sent!', 'success');
+                } catch (err) {
+                  showToast(getErrorMessage(err, 'Failed to send test phone alarm.'), 'error');
+                } finally {
+                  setTestingPhoneAlarm(false);
+                }
+              }}
+              className="jarvis-btn-secondary text-xs"
+            >
+              <BellRing className="w-4 h-4 text-[#22C55E]" />
+              {testingPhoneAlarm ? 'Sending...' : 'Send Test Phone Alarm'}
+            </button>
+          </div>
         </div>
 
         <div className="flex justify-end pt-2">

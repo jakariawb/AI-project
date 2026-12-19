@@ -27,6 +27,27 @@ const noteSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    reminderAt: {
+      type: Date,
+      default: null,
+    },
+    alarmEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    alarmRepeat: {
+      type: String,
+      enum: ['none', 'daily', 'weekdays'],
+      default: 'none',
+    },
+    alarmTriggeredAt: {
+      type: Date,
+      default: null,
+    },
+    phoneNotifiedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

@@ -25,7 +25,10 @@ const env = {
   tavilyApiKey: process.env.TAVILY_API_KEY || '',
   serperApiKey: process.env.SERPER_API_KEY || '',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
-  serveFrontend: process.env.SERVE_FRONTEND === 'true',
+  serveFrontend: process.env.SERVE_FRONTEND !== 'false',
+  twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
+  twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
+  twilioFromNumber: process.env.TWILIO_FROM_NUMBER || '',
 };
 
 export const validateCriticalEnv = () => {

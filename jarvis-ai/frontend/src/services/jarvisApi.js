@@ -87,6 +87,9 @@ export const fileService = {
 export const settingsService = {
   get: () => api.get('/settings').then((r) => r.data),
   update: (payload) => api.patch('/settings', payload).then((r) => r.data),
+  getPhoneLink: () => api.get('/settings/phone-link').then((r) => r.data),
+  testPhoneAlarm: (payload = {}) =>
+    api.post('/settings/test-phone-alarm', payload).then((r) => r.data),
   clearData: (scope) => api.delete('/settings/data', { data: { scope, confirm: true } }).then((r) => r.data),
   deleteAccount: (password, confirmText) =>
     api.delete('/settings/account', { data: { password, confirmText } }).then((r) => r.data),

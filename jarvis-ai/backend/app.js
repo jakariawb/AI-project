@@ -24,7 +24,7 @@ import settingsRoutes from './routes/settingsRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const FRONTEND_DIST_DIR = path.resolve(__dirname, '../../frontend/dist');
+const FRONTEND_DIST_DIR = path.resolve(__dirname, '../frontend/dist');
 
 const app = express();
 
@@ -32,6 +32,7 @@ app.set('trust proxy', 1);
 
 app.use(
   helmet({
+    hsts: env.nodeEnv === 'production',
     contentSecurityPolicy: env.serveFrontend
       ? {
           directives: {
@@ -42,14 +43,30 @@ app.use(
             imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
             mediaSrc: ["'self'", 'blob:', 'data:'],
             connectSrc: ["'self'", 'ws:', 'wss:'],
+            upgradeInsecureRequests: null,
           },
         }
       : undefined,
   })
 );
+const allowedOrigins = env.clientUrl.split(',').map((o) => o.trim());
+
 app.use(
   cors({
-    origin: env.clientUrl.split(',').map((o) => o.trim()),
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      if (
+        env.nodeEnv !== 'production' &&
+        /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(
+          origin
+        )
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   })

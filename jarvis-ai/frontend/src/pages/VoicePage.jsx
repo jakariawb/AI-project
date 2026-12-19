@@ -196,7 +196,7 @@ export default function VoicePage() {
   const runWelcomeSequence = useCallback(async () => {
     if (!user) return;
     const displayName = user.name || 'Jakaria';
-    const welcomeText = `Hello ${displayName}! Welcome back. I am NEXUS AI, your personal assistant. I am ready to talk with you. How are you today?`;
+    const welcomeText = `Hello ${displayName}! Welcome back. I am your personal assistant. I am ready to talk with you. How are you today?`;
 
     setConversationActive(true);
     conversationActiveRef.current = true;
@@ -336,7 +336,9 @@ export default function VoicePage() {
     }
   };
 
-  const orbState = voice.isListening
+  const orbState = voice.isMuted
+    ? 'muted'
+    : voice.isListening
     ? 'listening'
     : processing || voice.isTranscribing
     ? 'thinking'
@@ -349,7 +351,7 @@ export default function VoicePage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-white flex items-center gap-2">
-            NEXUS AI Voice Assistant
+            Personal Assistant Voice Console
             {conversationActive && !voice.isMuted && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/40 px-2.5 py-0.5 text-[11px] font-mono text-[#22C55E]">
                 <Radio className="w-3 h-3 animate-pulse" />
@@ -437,7 +439,7 @@ export default function VoicePage() {
           <div>
             <p className="font-semibold">Voice Output is Disabled in Settings</p>
             <p className="text-xs text-amber-200/80 mt-0.5">
-              Enable &ldquo;Text-to-Speech&rdquo; in Settings if you want NEXUS AI to speak replies aloud.
+              Enable &ldquo;Text-to-Speech&rdquo; in Settings if you want your Personal Assistant to speak replies aloud.
             </p>
           </div>
         </div>
@@ -452,8 +454,8 @@ export default function VoicePage() {
             <p className="text-xs text-amber-200/80 mt-0.5">
               {!voice.recognitionSupported && 'Speech-to-text (SpeechRecognition) is unavailable in this browser. '}
               {!voice.browserSynthesisSupported &&
-                'Native browser Text-to-speech is unavailable; NEXUS Cloud Voice fallback will be used. '}
-              You can still type prompts below or use the NEXUS Desktop App / Chrome / Edge for full voice mode.
+                'Native browser Text-to-speech is unavailable; Cloud Voice fallback will be used. '}
+              You can still type prompts below or use the Desktop App / Chrome / Edge for full voice mode.
             </p>
           </div>
         </div>
@@ -464,12 +466,16 @@ export default function VoicePage() {
         <JarvisOrb
           state={orbState}
           size="lg"
+          voiceLevel={voice.audioLevel}
+          voiceBands={voice.voiceBands}
           onClick={voice.isListening ? handleStopConversation : handleStartConversation}
         />
 
         <VoiceWaveform
           active={voice.isListening || voice.isSpeaking}
           mode={voice.isListening ? 'listening' : voice.isSpeaking ? 'speaking' : 'idle'}
+          voiceLevel={voice.audioLevel}
+          voiceBands={voice.voiceBands}
         />
 
         {voice.sttMode === 'vad' && voice.isListening && (
@@ -491,7 +497,7 @@ export default function VoicePage() {
               {voice.interimTranscript ? `"${voice.interimTranscript}"` : 'Listening — speak naturally in Bangla or English...'}
             </p>
           ) : processing ? (
-            <p className="text-purple-300 font-mono">NEXUS AI is thinking...</p>
+            <p className="text-purple-300 font-mono">Personal Assistant is thinking...</p>
           ) : voice.isSpeaking ? (
             <p className="text-[#00D9FF] font-mono">Speaking response (mic paused for echo guard)...</p>
           ) : (
@@ -570,7 +576,7 @@ export default function VoicePage() {
             type="text"
             value={manualText}
             onChange={(e) => setManualText(e.target.value)}
-            placeholder='Or type a voice command (e.g. "কেমন আছো?" or "Hello Nexus")'
+            placeholder='Or type a voice command (e.g. "কেমন আছো?" or "Hello")'
             className="jarvis-input"
           />
           <button
@@ -599,7 +605,7 @@ export default function VoicePage() {
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[11px] font-mono uppercase text-[#00D9FF]">
-                    {item.role === 'user' ? user?.name : 'NEXUS AI'}
+                    {item.role === 'user' ? user?.name : 'Personal Assistant'}
                   </span>
                   {item.role === 'assistant' && voice.synthesisSupported && (
                     <button
