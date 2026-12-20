@@ -7,7 +7,7 @@ import { getErrorMessage } from '../services/api';
 import JarvisOrb from '../components/JarvisOrb';
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -26,10 +26,28 @@ export default function RegisterPage() {
 
     try {
       await register({ name, email, password, preferredLanguage });
-      showToast('Account initialized. Welcome to J.A.R.V.I.S.', 'success');
+      showToast('Account initialized. Welcome to Personal Assistant.', 'success');
       navigate('/dashboard');
     } catch (err) {
       setError(getErrorMessage(err, 'Registration failed.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignUp = async () => {
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+
+    try {
+      await loginWithGoogle();
+      showToast('Account linked with Google. Welcome!', 'success');
+      navigate('/dashboard');
+    } catch (err) {
+      if (err?.code !== 'auth/popup-closed-by-user') {
+        setError(getErrorMessage(err, 'Google Sign-Up failed.'));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -41,7 +59,7 @@ export default function RegisterPage() {
         <div className="flex flex-col items-center text-center mb-6">
           <JarvisOrb state={submitting ? 'thinking' : 'idle'} size="sm" />
           <h1 className="mt-4 font-display text-2xl font-bold tracking-wide text-white">
-            Create JARVIS Profile
+            Create Assistant Profile
           </h1>
           <p className="mt-1 text-sm text-[#94A3B8]">
             Set up your secure personal AI assistant
@@ -53,6 +71,29 @@ export default function RegisterPage() {
             {error}
           </div>
         )}
+
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleGoogleSignUp}
+          className="jarvis-btn-secondary w-full py-2.5 mb-4"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#EA4335"
+              d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.2 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"
+            />
+          </svg>
+          Continue with Google
+        </button>
+
+        <div className="relative flex items-center justify-center my-4">
+          <div className="border-t border-white/10 w-full" />
+          <span className="bg-[#0D1424] px-3 text-[11px] font-mono uppercase text-[#94A3B8]">
+            or email
+          </span>
+          <div className="border-t border-white/10 w-full" />
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

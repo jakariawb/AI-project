@@ -4,6 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 
 import app from '../app.js';
 import env from '../config/env.js';
@@ -16,6 +18,12 @@ import {
   pushEventToPhoneClients,
 } from '../services/phoneHubService.js';
 import { getVapidPublicKey, sendWebPushToSubscriptions } from '../services/webPushService.js';
+import { verifyFirebaseIdToken } from '../services/firebaseAuthService.js';
+import User from '../models/User.js';
+import Contact from '../models/Contact.js';
+import PhoneMessageLog from '../models/PhoneMessageLog.js';
+import { resolveMessagingChannel } from '../controllers/phoneMessageController.js';
+import { runPythonParseVoiceCommand } from '../services/pythonVoicePhoneService.js';
 import Task from '../models/Task.js';
 import Note from '../models/Note.js';
 import { validateEmail, validatePassword, sanitizeTags, isValidObjectId } from '../utils/validators.js';
@@ -154,6 +162,16 @@ test('Express API health, protected routes, validation, and 404 handling', async
     const phonePageRes = await fetch(`${baseUrl}/phone-alarm?token=sample`);
     assert.equal(phonePageRes.status, 200);
     assert.match(phonePageRes.headers.get('content-type') || '', /text\/html/);
+
+    const fbMissingTokenRes = await fetch(`${baseUrl}/api/auth/firebase`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(fbMissingTokenRes.status, 400);
+
+    const pmContactsRes = await fetch(`${baseUrl}/api/phone-messaging/contacts`);
+    assert.equal(pmContactsRes.status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -395,4 +413,130 @@ test('Web Push service generates VAPID keys and prunes expired 410 subscriptions
 
   assert.equal(sent, 1);
   assert.deepEqual(expiredEndpoints, ['https://push.example/gone']);
+});
+
+test('Firebase auth service verifies RS256 ID tokens and User supports Firebase accounts', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
+  const projectId = 'ai-personal-assistant-ae127';
+
+  const validToken = jwt.sign(
+    {
+      email: 'jakaria@example.com',
+      email_verified: true,
+      name: 'Jakaria',
+    },
+    privateKey,
+    {
+      algorithm: 'RS256',
+      keyid: 'kid-1',
+      audience: projectId,
+      issuer: `https://securetoken.googleapis.com/${projectId}`,
+      subject: 'firebase-uid-999',
+      expiresIn: '1h',
+    }
+  );
+
+  const verified = await verifyFirebaseIdToken(validToken, {
+    projectId,
+    certsFetcher: async () => ({ 'kid-1': publicPem }),
+  });
+
+  assert.equal(verified.uid, 'firebase-uid-999');
+  assert.equal(verified.email, 'jakaria@example.com');
+  assert.equal(verified.name, 'Jakaria');
+
+  await assert.rejects(
+    () =>
+      verifyFirebaseIdToken(validToken, {
+        projectId: 'wrong-project',
+        certsFetcher: async () => ({ 'kid-1': publicPem }),
+      }),
+    /Firebase authentication failed/
+  );
+
+  const fbUserDoc = new User({
+    name: 'Jakaria',
+    email: 'jakaria@example.com',
+    authProvider: 'firebase',
+    firebaseUid: 'firebase-uid-999',
+  });
+  await fbUserDoc.validate();
+  assert.equal(await fbUserDoc.comparePassword('anything'), false);
+});
+
+test('Voice-to-Phone Python parser, Contact/Log schemas, and channel resolution work together', async () => {
+  const contact = new Contact({
+    userId: '507f1f77bcf86cd799439011',
+    name: 'Mom',
+    aliases: ['amma', 'mother'],
+    telegramChatId: '123456',
+    preferredChannel: 'telegram',
+  });
+  await contact.validate();
+
+  const log = new PhoneMessageLog({
+    userId: '507f1f77bcf86cd799439011',
+    contactId: contact._id,
+    recipientName: 'Mom',
+    messageText: 'I will be home soon',
+    mode: 'voice',
+    channel: 'telegram',
+    status: 'delivered',
+  });
+  await log.validate();
+
+  const parsed = await runPythonParseVoiceCommand(
+    'Send a voice message to Mom saying I will be home soon',
+    [contact]
+  );
+  assert.equal(parsed.mode, 'voice');
+  assert.equal(parsed.matchedContactId, String(contact._id));
+  assert.match(parsed.messageText, /home soon/i);
+
+  const resolved = resolveMessagingChannel({
+    requestedChannel: 'auto',
+    contact,
+    user: { _id: '507f1f77bcf86cd799439011', assistantSettings: { telegramBotToken: 'tok' } },
+  });
+  assert.equal(resolved, 'telegram');
+
+  // Test Bangla text message command & two-turn voice-only command + WhatsApp/recorded log
+  const friendContact = new Contact({
+    userId: '507f1f77bcf86cd799439011',
+    name: 'Friend',
+    aliases: ['বন্ধু', 'bondhu'],
+    phoneNumber: '+8801700000000',
+    preferredChannel: 'whatsapp',
+  });
+  await friendContact.validate();
+
+  const bnTextParsed = await runPythonParseVoiceCommand(
+    'Nexus, আমার বন্ধুকে একটি মেসেজ পাঠাও। তাকে বলো, আমি ১০ মিনিটের মধ্যে আসছি।',
+    [friendContact]
+  );
+  assert.equal(bnTextParsed.mode, 'text');
+  assert.equal(bnTextParsed.matchedContactId, String(friendContact._id));
+  assert.equal(bnTextParsed.needsMessageContent, false);
+  assert.match(bnTextParsed.messageText, /১০ মিনিটের মধ্যে আসছি/);
+
+  const bnVoiceOnlyParsed = await runPythonParseVoiceCommand(
+    'Nexus, আমার বন্ধুকে একটি ভয়েস মেসেজ পাঠাও।',
+    [friendContact]
+  );
+  assert.equal(bnVoiceOnlyParsed.mode, 'voice');
+  assert.equal(bnVoiceOnlyParsed.needsMessageContent, true);
+
+  const waLog = new PhoneMessageLog({
+    userId: '507f1f77bcf86cd799439011',
+    contactId: friendContact._id,
+    recipientName: 'Friend',
+    messageText: 'Recorded voice message',
+    mode: 'voice',
+    audioSource: 'recorded',
+    channel: 'whatsapp',
+    audioFileName: 'voice-rec-123456-abcdef.wav',
+    status: 'delivered',
+  });
+  await waLog.validate();
 });

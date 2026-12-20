@@ -186,6 +186,36 @@ const createMainWindow = async () => {
   });
 
   mainWindow.setMenuBarVisibility(false);
+
+  // Allow Firebase Google Sign-In OAuth popups cleanly inside Electron
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.hostname === 'accounts.google.com' ||
+        parsed.hostname.endsWith('.firebaseapp.com') ||
+        parsed.hostname.endsWith('.google.com')
+      ) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 500,
+            height: 660,
+            autoHideMenuBar: true,
+            webPreferences: {
+              contextIsolation: true,
+              nodeIntegration: false,
+              partition: 'persist:nexus-ai',
+            },
+          },
+        };
+      }
+    } catch {
+      // ignore invalid URL
+    }
+    return { action: 'deny' };
+  });
+
   await mainWindow.loadURL(startUrl);
 
   mainWindow.on('close', (event) => {

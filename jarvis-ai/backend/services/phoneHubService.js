@@ -18,6 +18,10 @@ export const registerPhoneClient = (userId, res, clientId, initialMeta = {}) => 
     charging: initialMeta.charging ?? null,
     micReady: Boolean(initialMeta.micReady),
     notifReady: Boolean(initialMeta.notifReady),
+    location: initialMeta.location || null,
+    lastPhoto: initialMeta.lastPhoto || null,
+    torchOn: Boolean(initialMeta.torchOn),
+    volume: initialMeta.volume ?? 100,
     connectedAt: new Date().toISOString(),
     lastSeenAt: new Date().toISOString(),
   });
@@ -44,6 +48,12 @@ export const updatePhoneClientStatus = (userId, clientId, status = {}) => {
   if (status.charging !== undefined) record.charging = status.charging;
   if (status.micReady !== undefined) record.micReady = Boolean(status.micReady);
   if (status.notifReady !== undefined) record.notifReady = Boolean(status.notifReady);
+  if (status.location !== undefined) record.location = status.location;
+  if (status.lastPhoto !== undefined) {
+    record.lastPhoto = status.lastPhoto ? String(status.lastPhoto).slice(0, 350000) : null;
+  }
+  if (status.torchOn !== undefined) record.torchOn = Boolean(status.torchOn);
+  if (status.volume !== undefined) record.volume = Number(status.volume);
   record.lastSeenAt = new Date().toISOString();
   return true;
 };

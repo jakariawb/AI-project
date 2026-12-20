@@ -112,9 +112,25 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: [true, 'Password is required'],
+      required: [
+        function requirePasswordForLocalAuth() {
+          return this.authProvider !== 'firebase';
+        },
+        'Password is required',
+      ],
       minlength: [8, 'Password must be at least 8 characters'],
       select: false,
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'firebase'],
+      default: 'local',
+    },
+    firebaseUid: {
+      type: String,
+      default: null,
+      index: true,
+      sparse: true,
     },
     avatar: {
       type: String,
@@ -142,13 +158,14 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.pre('save', async function hashPassword(next) {
-  if (!this.isModified('password')) return next();
+  if (!this.isModified('password') || !this.password) return next();
   const salt = await bcrypt.genSalt(12);
   this.password = await bcrypt.hash(this.password, salt);
   next();
 });
 
 userSchema.methods.comparePassword = async function comparePassword(candidatePassword) {
+  if (!this.password) return false;
   return bcrypt.compare(candidatePassword, this.password);
 };
 

@@ -12,6 +12,7 @@ import {
   Cpu,
   ArrowUpRight,
   Sparkles,
+  Smartphone,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -88,6 +89,13 @@ export default function DashboardPage() {
       icon: Mic,
       to: '/voice',
       accent: 'text-[#22C55E]',
+    },
+    {
+      title: 'Voice to Phone',
+      desc: 'Send hands-free text or voice audio messages to your phone',
+      icon: Smartphone,
+      to: '/voice-phone',
+      accent: 'text-[#00D9FF]',
     },
     {
       title: 'Coding Studio',

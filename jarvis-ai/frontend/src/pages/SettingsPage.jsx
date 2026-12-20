@@ -1,6 +1,31 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Settings, Save, Volume2, Trash2, AlertOctagon, Brain, MessageSquare, Smartphone, BellRing, Copy, Check } from 'lucide-react';
+import {
+  Settings,
+  Save,
+  Volume2,
+  Trash2,
+  AlertOctagon,
+  Brain,
+  MessageSquare,
+  Smartphone,
+  BellRing,
+  Copy,
+  Check,
+  Wifi,
+  WifiOff,
+  Battery,
+  ExternalLink,
+  RefreshCw,
+  Send,
+  Mic,
+  Vibrate,
+  Sun,
+  MapPin,
+  Flashlight,
+  Camera,
+  Clipboard,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { settingsService } from '../services/jarvisApi';
@@ -9,7 +34,7 @@ import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import ConfirmModal from '../components/ConfirmModal';
 
 const PERSONALITIES = [
-  { value: 'professional', label: 'Professional JARVIS (Balanced & Executive)' },
+  { value: 'professional', label: 'Professional Assistant (Balanced & Executive)' },
   { value: 'friendly', label: 'Friendly & Conversational' },
   { value: 'concise', label: 'Concise & High-Signal' },
   { value: 'technical', label: 'Deep Technical Architect' },
@@ -49,6 +74,13 @@ export default function SettingsPage() {
   );
   const [phoneLinkData, setPhoneLinkData] = useState(null);
   const [copiedPhoneLink, setCopiedPhoneLink] = useState(false);
+  const [remotePhoneMsg, setRemotePhoneMsg] = useState('');
+  const [phoneUrlToOpen, setPhoneUrlToOpen] = useState('');
+  const [phoneClipboardText, setPhoneClipboardText] = useState('');
+  const [phoneVolume, setPhoneVolume] = useState(100);
+  const [phoneTorchOn, setPhoneTorchOn] = useState(false);
+  const [phoneWakeLock, setPhoneWakeLock] = useState(true);
+  const [lastPhoneAction, setLastPhoneAction] = useState('');
   const [ntfyTopic, setNtfyTopic] = useState(user?.assistantSettings?.ntfyTopic || '');
   const [telegramBotToken, setTelegramBotToken] = useState(
     user?.assistantSettings?.telegramBotToken || ''
@@ -99,8 +131,26 @@ export default function SettingsPage() {
     if (desktop?.getAutoStart) {
       desktop.getAutoStart().then((enabled) => setWindowsAutoStart(Boolean(enabled))).catch(() => {});
     }
-    settingsService.getPhoneLink().then(setPhoneLinkData).catch(() => {});
+    const fetchPhoneLink = () => {
+      settingsService.getPhoneLink().then(setPhoneLinkData).catch(() => {});
+    };
+    fetchPhoneLink();
+    const timer = setInterval(fetchPhoneLink, 10000);
+    return () => clearInterval(timer);
   }, []);
+
+  const runPhoneRemoteControl = async (payload, label) => {
+    try {
+      const res = await settingsService.sendPhoneCommand(payload);
+      setLastPhoneAction(label || res.message);
+      if (res.connectedPhones) {
+        setPhoneLinkData((prev) => (prev ? { ...prev, connectedPhones: res.connectedPhones } : prev));
+      }
+      showToast(res.message, 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Phone command failed.'), 'error');
+    }
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -391,54 +441,420 @@ export default function SettingsPage() {
             </label>
           </div>
 
-          {/* Direct Zero-App Phone Browser Sync */}
-          <div className="rounded-xl bg-[#0D1424]/80 border border-[#00D9FF]/25 p-4 space-y-2.5">
+          {/* Direct Zero-App Phone Browser Sync + Conditional Live Phone UI */}
+          <div className="rounded-2xl bg-[#0D1424]/80 border border-[#00D9FF]/25 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[#00D9FF]">
-                Direct Phone Web Link (ফোনে কোনো অ্যাপ ইনস্টল ছাড়াই)
+                Phone UI &amp; Direct Web Link (ফোনে কোনো অ্যাপ ইনস্টল ছাড়াই)
               </p>
-              <span className="text-[11px] font-mono text-[#22C55E]">
-                Live: {phoneLinkData?.connectedCount || 0} • Background Push: {phoneLinkData?.pushSubscribersCount || 0}
-              </span>
-            </div>
-            <p className="text-xs text-[#94A3B8]">
-              আপনার ফোন একই Wi-Fi-তে থাকলে নিচের লিংকটি ফোনের Chrome/Safari ব্রাউজারে খুলে <strong>Activate Phone Alarm</strong> চাপুন — টাস্কের সময় হলে ল্যাপটপ ও ফোন দুইটাতেই অ্যালার্ম বাজবে, বাংলায় ভয়েস বলবে এবং ২-৩টা মেসেজ দেখাবে।
-            </p>
-            {phoneLinkData?.urls?.[0] && (
               <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={phoneLinkData.urls[0]}
-                  className="jarvis-input py-1.5 text-xs font-mono"
-                />
+                {(phoneLinkData?.connectedCount || 0) > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/40 px-2.5 py-0.5 text-[11px] font-mono text-[#22C55E]">
+                    <Wifi className="w-3 h-3" />
+                    {phoneLinkData.connectedCount} Device Connected
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#94A3B8]">
+                    <WifiOff className="w-3 h-3" />
+                    No Device Connected
+                  </span>
+                )}
+                {phoneLinkData?.pushSubscribersCount > 0 && (
+                  <span className="text-[11px] font-mono text-[#00D9FF]">
+                    • Push: {phoneLinkData.pushSubscribersCount}
+                  </span>
+                )}
                 <button
                   type="button"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(phoneLinkData.urls[0]);
-                    setCopiedPhoneLink(true);
-                    setTimeout(() => setCopiedPhoneLink(false), 1800);
-                    showToast('Phone link copied!', 'success');
-                  }}
-                  className="jarvis-btn-secondary py-1.5 px-3 text-xs shrink-0"
+                  onClick={() => settingsService.getPhoneLink().then(setPhoneLinkData).catch(() => {})}
+                  title="Refresh phone status"
+                  className="p-1 rounded-lg border border-white/10 text-[#94A3B8] hover:text-white"
                 >
-                  {copiedPhoneLink ? <Check className="w-3.5 h-3.5 text-[#22C55E]" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedPhoneLink ? 'Copied' : 'Copy'}
+                  <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               </div>
-            )}
-            {phoneLinkData?.connectedPhones?.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {phoneLinkData.connectedPhones.map((p) => (
-                  <span
-                    key={p.clientId}
-                    className="rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/35 px-2.5 py-1 text-[11px] font-mono text-[#22C55E]"
+            </div>
+
+            {/* Connection Link (always shown so user can connect 1 or more phones) */}
+            <div className="space-y-2">
+              <p className="text-xs text-[#94A3B8] leading-relaxed">
+                আপনার ফোন একই Wi-Fi-তে রেখে নিচের লিংকটি ফোনের Chrome/Safari ব্রাউজারে খুলে{' '}
+                <strong>Grant Phone Access &amp; Activate</strong> চাপুন — ফোন কানেক্ট হলেই নিচে Phone UI এবং কন্ট্রোল দেখাবে।
+              </p>
+              {phoneLinkData?.urls?.[0] && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={phoneLinkData.urls[0]}
+                    className="jarvis-input py-1.5 text-xs font-mono flex-1 min-w-[180px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(phoneLinkData.urls[0]);
+                      setCopiedPhoneLink(true);
+                      setTimeout(() => setCopiedPhoneLink(false), 1800);
+                      showToast('Phone link copied!', 'success');
+                    }}
+                    className="jarvis-btn-secondary py-1.5 px-3 text-xs shrink-0"
                   >
-                    {p.deviceName}
-                    {p.battery !== null ? ` • ${p.battery}%` : ''}
-                    {p.micReady ? ' • Mic Ready' : ''}
+                    {copiedPhoneLink ? (
+                      <Check className="w-3.5 h-3.5 text-[#22C55E]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedPhoneLink ? 'Copied' : 'Copy'}
+                  </button>
+                  <a
+                    href={phoneLinkData.urls[0]}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="jarvis-btn-secondary py-1.5 px-3 text-xs shrink-0"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#00D9FF]" />
+                    Open Phone Link
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {/* Show Interactive Phone UI ONLY when at least 1 phone is connected */}
+            {(phoneLinkData?.connectedCount || 0) > 0 && (
+              <div className="pt-3 border-t border-white/10 space-y-4">
+                {phoneLinkData?.connectedPhones?.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {phoneLinkData.connectedPhones.map((p, idx) => (
+                      <span
+                        key={p.clientId}
+                        className="rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/35 px-2.5 py-1 text-[11px] font-mono text-[#22C55E]"
+                      >
+                        #{idx + 1} {p.deviceName}
+                        {p.battery !== null && p.battery !== undefined ? ` • ${p.battery}%` : ''}
+                        {p.micReady ? ' • Mic Ready' : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+              {/* Interactive Phone Device Frame UI */}
+              <div className="md:col-span-5 flex justify-center">
+                <div className="w-full max-w-[265px] rounded-[1.9rem] border-2 border-[#00D9FF]/50 bg-[#050912] p-3 shadow-[0_0_32px_rgba(0,217,255,0.2)] space-y-2.5">
+                  {/* Top Phone Notch & Status Bar */}
+                  <div className="flex items-center justify-between text-[10px] font-mono text-[#94A3B8] px-1">
+                    <span className="inline-flex items-center gap-1">
+                      {phoneLinkData?.connectedCount > 0 ? (
+                        <Wifi className="w-3 h-3 text-[#22C55E]" />
+                      ) : (
+                        <WifiOff className="w-3 h-3 text-[#94A3B8]" />
+                      )}
+                      {phoneLinkData?.connectedCount > 0 ? 'LIVE' : 'STANDBY'}
+                    </span>
+                    <div className="w-10 h-1.5 rounded-full bg-white/15" />
+                    <span className="inline-flex items-center gap-0.5 text-[#00D9FF]">
+                      <Battery className="w-3 h-3" />
+                      {phoneLinkData?.connectedPhones?.[0]?.battery !== null &&
+                      phoneLinkData?.connectedPhones?.[0]?.battery !== undefined
+                        ? `${phoneLinkData.connectedPhones[0].battery}%`
+                        : '--'}
+                    </span>
+                  </div>
+
+                  {/* Interactive Phone Screen Body */}
+                  <div className="rounded-2xl bg-[#0D1424]/95 border border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-xl bg-[#00D9FF]/15 border border-[#00D9FF]/40 flex items-center justify-center text-[#00D9FF] shrink-0">
+                          <Smartphone className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-white truncate">
+                            {phoneLinkData?.connectedPhones?.[0]?.deviceName || 'Phone Companion'}
+                          </p>
+                          <p className="text-[10px] text-[#94A3B8] truncate">
+                            {lastPhoneAction ||
+                              (phoneLinkData?.connectedCount > 0
+                                ? 'Ready for Remote Control'
+                                : 'Open link on phone')}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => runPhoneRemoteControl({ action: 'sync-status' }, 'Status synced')}
+                        title="Sync phone telemetry"
+                        className="p-1 rounded-lg bg-white/5 text-[#00D9FF] hover:bg-[#00D9FF]/15"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    {/* Direct Touch-Style Control Grid inside Phone Screen */}
+                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
+                      <button
+                        type="button"
+                        onClick={() => runPhoneRemoteControl({ action: 'ring' }, 'Ringing phone...')}
+                        className="rounded-xl bg-[#00D9FF]/15 border border-[#00D9FF]/35 py-2 px-1 text-[#00D9FF] hover:bg-[#00D9FF]/25 flex flex-col items-center gap-1"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        Ring
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runPhoneRemoteControl({ action: 'vibrate' }, 'Phone vibrated')}
+                        className="rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/35 py-2 px-1 text-purple-300 hover:bg-[#7C3AED]/25 flex flex-col items-center gap-1"
+                      >
+                        <Vibrate className="w-3.5 h-3.5" />
+                        Vibrate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runPhoneRemoteControl({ action: 'chime' }, 'Chime played')}
+                        className="rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/35 py-2 px-1 text-[#22C55E] hover:bg-[#22C55E]/25 flex flex-col items-center gap-1"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        Sound
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runPhoneRemoteControl({ action: 'start-mic' }, 'Phone mic triggered')}
+                        className="rounded-xl bg-white/5 border border-white/15 py-2 px-1 text-white hover:border-[#00D9FF]/45 flex flex-col items-center gap-1"
+                      >
+                        <Mic className="w-3.5 h-3.5 text-[#22C55E]" />
+                        Mic
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !phoneWakeLock;
+                          setPhoneWakeLock(next);
+                          runPhoneRemoteControl(
+                            { action: 'wake-lock', enabled: next },
+                            next ? 'Screen awake ON' : 'Screen awake OFF'
+                          );
+                        }}
+                        className={`rounded-xl border py-2 px-1 flex flex-col items-center gap-1 ${
+                          phoneWakeLock
+                            ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                            : 'bg-white/5 border-white/15 text-[#94A3B8]'
+                        }`}
+                      >
+                        <Sun className="w-3.5 h-3.5" />
+                        Awake
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runPhoneRemoteControl({ action: 'stop' }, 'Alarm stopped')}
+                        className="rounded-xl bg-red-500/15 border border-red-500/35 py-2 px-1 text-red-300 hover:bg-red-500/25 flex flex-col items-center gap-1"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        Stop
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runPhoneRemoteControl({ action: 'get-location' }, 'GPS requested')
+                        }
+                        className="rounded-xl bg-[#00D9FF]/10 border border-[#00D9FF]/30 py-2 px-1 text-[#00D9FF] hover:bg-[#00D9FF]/20 flex flex-col items-center gap-1"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        GPS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextTorch = !phoneTorchOn;
+                          setPhoneTorchOn(nextTorch);
+                          runPhoneRemoteControl(
+                            { action: 'torch', enabled: nextTorch },
+                            nextTorch ? 'Torch ON' : 'Torch OFF'
+                          );
+                        }}
+                        className={`rounded-xl border py-2 px-1 flex flex-col items-center gap-1 ${
+                          phoneTorchOn
+                            ? 'bg-amber-400/25 border-amber-300 text-amber-200'
+                            : 'bg-white/5 border-white/15 text-[#94A3B8]'
+                        }`}
+                      >
+                        <Flashlight className="w-3.5 h-3.5" />
+                        Torch
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runPhoneRemoteControl({ action: 'capture-photo' }, 'Snapshot requested')
+                        }
+                        className="rounded-xl bg-[#7C3AED]/15 border border-[#7C3AED]/30 py-2 px-1 text-purple-300 hover:bg-[#7C3AED]/25 flex flex-col items-center gap-1"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Camera
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1 text-[9px] font-mono">
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[#94A3B8]">
+                        Mic:{' '}
+                        {phoneLinkData?.connectedPhones?.[0]?.micReady ? 'Ready' : 'Prompt'}
+                      </span>
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[#94A3B8]">
+                        Push: {phoneLinkData?.pushSubscribersCount > 0 ? 'Active' : 'Off'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Phone Controls */}
+              <div className="md:col-span-7 space-y-3">
+                <p className="text-xs text-[#94A3B8] leading-relaxed">
+                  বামের Phone UI বাটন এবং নিচের কন্ট্রোল থেকে কানেক্টেড ফোন ({phoneLinkData.connectedCount} Device Connected) নিয়ন্ত্রণ করুন:
+                </p>
+
+                {/* Quick Bangla Voice Presets */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'আপনার টাস্ক সময় হয়ে গেছে, আপনি আপনার টাস্ক কমপ্লিট করার জন্য রেডি।',
+                    'দয়া করে ফোনটি হাতে নিন।',
+                    'হ্যালো, কেমন আছেন?',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        runPhoneRemoteControl({ action: 'speak', message: preset }, 'Spoke Bangla preset')
+                      }
+                      className="rounded-lg border border-[#00D9FF]/25 bg-[#070B14] px-2.5 py-1 text-[11px] text-[#00D9FF] hover:border-[#00D9FF]/60"
+                    >
+                      🔊 {preset.slice(0, 26)}...
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={remotePhoneMsg}
+                    onChange={(e) => setRemotePhoneMsg(e.target.value)}
+                    placeholder="ফোনে বাংলা/ইংরেজি ভয়েস মেসেজ পাঠান..."
+                    className="jarvis-input py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={!remotePhoneMsg.trim()}
+                    onClick={async () => {
+                      const msg = remotePhoneMsg.trim();
+                      setRemotePhoneMsg('');
+                      await runPhoneRemoteControl({ action: 'speak', message: msg }, 'Voice sent');
+                    }}
+                    className="jarvis-btn-primary py-1.5 px-3 text-xs shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Speak
+                  </button>
+                </div>
+
+                {/* Volume Slider */}
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="text-[11px] font-mono text-[#94A3B8] shrink-0">
+                    Phone Vol: {phoneVolume}%
                   </span>
-                ))}
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={phoneVolume}
+                    onChange={(e) => setPhoneVolume(Number(e.target.value))}
+                    onMouseUp={() =>
+                      runPhoneRemoteControl({ action: 'set-volume', volume: phoneVolume }, `Vol ${phoneVolume}%`)
+                    }
+                    onTouchEnd={() =>
+                      runPhoneRemoteControl({ action: 'set-volume', volume: phoneVolume }, `Vol ${phoneVolume}%`)
+                    }
+                    className="w-full accent-[#00D9FF]"
+                  />
+                </div>
+
+                {/* Send Clipboard & Open URL / Dial Number on Phone */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={phoneClipboardText}
+                      onChange={(e) => setPhoneClipboardText(e.target.value)}
+                      placeholder="Send text to phone clipboard..."
+                      className="jarvis-input py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={!phoneClipboardText.trim()}
+                      onClick={async () => {
+                        const txt = phoneClipboardText.trim();
+                        setPhoneClipboardText('');
+                        await runPhoneRemoteControl({ action: 'clipboard', text: txt }, 'Clipboard sent');
+                      }}
+                      className="jarvis-btn-secondary py-1.5 px-2.5 text-xs shrink-0"
+                      title="Copy to phone clipboard"
+                    >
+                      <Clipboard className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={phoneUrlToOpen}
+                      onChange={(e) => setPhoneUrlToOpen(e.target.value)}
+                      placeholder="Open URL or tel:+8801..."
+                      className="jarvis-input py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={!phoneUrlToOpen.trim()}
+                      onClick={async () => {
+                        const u = phoneUrlToOpen.trim();
+                        setPhoneUrlToOpen('');
+                        await runPhoneRemoteControl({ action: 'open-url', url: u }, 'Link sent to phone');
+                      }}
+                      className="jarvis-btn-secondary py-1.5 px-2.5 text-xs shrink-0"
+                      title="Open URL or dial on phone"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Phone Location & Camera Snapshot Results */}
+                {(phoneLinkData?.connectedPhones?.[0]?.location ||
+                  phoneLinkData?.connectedPhones?.[0]?.lastPhoto) && (
+                  <div className="rounded-xl bg-[#070B14] border border-white/10 p-3 flex flex-wrap items-center gap-3">
+                    {phoneLinkData.connectedPhones[0].location && (
+                      <a
+                        href={`https://maps.google.com/?q=${phoneLinkData.connectedPhones[0].location.lat},${phoneLinkData.connectedPhones[0].location.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-mono text-[#00D9FF] hover:underline"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        GPS: {phoneLinkData.connectedPhones[0].location.lat},{' '}
+                        {phoneLinkData.connectedPhones[0].location.lng}
+                      </a>
+                    )}
+                    {phoneLinkData.connectedPhones[0].lastPhoto && (
+                      <img
+                        src={phoneLinkData.connectedPhones[0].lastPhoto}
+                        alt="Phone camera snapshot"
+                        className="w-24 h-18 rounded-lg border border-[#00D9FF]/30 object-cover"
+                      />
+                    )}
+                  </div>
+                )}
+
+                <p className="text-[11px] text-[#94A3B8]/85">
+                  নোট: ওয়েব ব্রাউজার দিয়ে স্পিকার, অ্যালার্ম, ভাইব্রেশন, বাংলা ভয়েস, মাইক, GPS লোকেশন, ক্যামেরা/টর্চ (HTTPS-এ), ক্লিপবোর্ড ও লিংক/ডায়ালার কন্ট্রোল করা যায়। ফোনের সিস্টেম Wi-Fi/ব্লুটুথ/সাইলেন্ট মোড বা অন্য অ্যাপ কন্ট্রোল করতে চাইলে আলাদা Android Native App বা Termux/ADB ব্রিজ প্রয়োজন।
+                </p>
+              </div>
+            </div>
               </div>
             )}
           </div>

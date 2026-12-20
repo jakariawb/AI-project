@@ -3,6 +3,7 @@ import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { validateEmail, validatePassword } from '../utils/validators.js';
 import { signAuthToken, getCookieOptions } from '../middleware/authMiddleware.js';
+import { verifyFirebaseIdToken } from '../services/firebaseAuthService.js';
 
 const sanitizeUser = (user) => ({
   id: user._id,
@@ -96,5 +97,55 @@ export const getMe = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     user: sanitizeUser(req.user),
+  });
+});
+
+export const firebaseLogin = asyncHandler(async (req, res) => {
+  const { idToken, name: requestedName, preferredLanguage } = req.body || {};
+  const fbUser = await verifyFirebaseIdToken(idToken);
+
+  if (!fbUser.email) {
+    throw new ApiError(400, 'Firebase account must have an email address.');
+  }
+
+  let user = await User.findOne({
+    $or: [{ firebaseUid: fbUser.uid }, { email: fbUser.email }],
+  });
+
+  if (user) {
+    let changed = false;
+    if (!user.firebaseUid) {
+      user.firebaseUid = fbUser.uid;
+      changed = true;
+    }
+    if (!user.avatar && fbUser.picture) {
+      user.avatar = fbUser.picture.slice(0, 500);
+      changed = true;
+    }
+    if (changed) {
+      await user.save();
+    }
+  } else {
+    const rawName = requestedName || fbUser.name || fbUser.email.split('@')[0];
+    const safeName = String(rawName).trim().slice(0, 80);
+    user = await User.create({
+      name: safeName.length >= 2 ? safeName : `${safeName} User`,
+      email: fbUser.email,
+      authProvider: 'firebase',
+      firebaseUid: fbUser.uid,
+      avatar: fbUser.picture ? fbUser.picture.slice(0, 500) : '',
+      preferredLanguage: preferredLanguage
+        ? String(preferredLanguage).trim()
+        : 'Bangla & English',
+    });
+  }
+
+  const token = signAuthToken(user._id);
+  res.cookie('jarvis_token', token, getCookieOptions());
+
+  res.json({
+    success: true,
+    user: sanitizeUser(user),
+    token,
   });
 });

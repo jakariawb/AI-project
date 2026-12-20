@@ -21,6 +21,7 @@ import taskRoutes from './routes/taskRoutes.js';
 import noteRoutes from './routes/noteRoutes.js';
 import fileRoutes from './routes/fileRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
+import phoneMessageRoutes from './routes/phoneMessageRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,12 +38,22 @@ app.use(
       ? {
           directives: {
             defaultSrc: ["'self'"],
-            scriptSrc: ["'self'", "'unsafe-inline'"],
+            scriptSrc: ["'self'", "'unsafe-inline'", 'https://apis.google.com', 'https://www.gstatic.com'],
             styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
             fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
             imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
             mediaSrc: ["'self'", 'blob:', 'data:'],
-            connectSrc: ["'self'", 'ws:', 'wss:'],
+            connectSrc: [
+              "'self'",
+              'ws:',
+              'wss:',
+              'https://identitytoolkit.googleapis.com',
+              'https://securetoken.googleapis.com',
+              'https://www.googleapis.com',
+              'https://firebaseinstallations.googleapis.com',
+              'https://*.firebaseapp.com',
+            ],
+            frameSrc: ["'self'", 'https://*.firebaseapp.com', 'https://accounts.google.com'],
             upgradeInsecureRequests: null,
           },
         }
@@ -99,6 +110,7 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/notes', noteRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/phone-messaging', phoneMessageRoutes);
 
 if (env.serveFrontend && fs.existsSync(path.join(FRONTEND_DIST_DIR, 'index.html'))) {
   app.use(express.static(FRONTEND_DIST_DIR));

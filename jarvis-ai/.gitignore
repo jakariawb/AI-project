@@ -24,6 +24,7 @@ npm-debug.log*
 # Uploads & user private data
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/uploads/voice-messages/
 
 # OS & Editor files
 .DS_Store

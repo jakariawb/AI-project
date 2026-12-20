@@ -80,13 +80,18 @@ export default function PhoneAlarmPage() {
   const [chatExchanges, setChatExchanges] = useState([]);
   const [sendingChat, setSendingChat] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [phoneVolume, setPhoneVolume] = useState(100);
+  const [remoteLinkCard, setRemoteLinkCard] = useState('');
 
   const clientIdRef = useRef(`phone-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
   const wakeLockRef = useRef(null);
+  const torchStreamRef = useRef(null);
+  const volumeRef = useRef(100);
   const msgTimersRef = useRef([]);
   const recognitionRef = useRef(null);
+  const togglePhoneMicRef = useRef(null);
 
   const clearMessageTimers = () => {
     msgTimersRef.current.forEach((t) => clearTimeout(t));
@@ -131,6 +136,7 @@ export default function PhoneAlarmPage() {
         const audio = audioRef.current || new Audio();
         audioRef.current = audio;
         audio.muted = false;
+        audio.volume = Math.min(1, Math.max(0, volumeRef.current / 100));
         audio.src = objectUrl;
         await audio.play();
       } catch {
@@ -138,6 +144,7 @@ export default function PhoneAlarmPage() {
           try {
             const utter = new SpeechSynthesisUtterance(text);
             utter.lang = 'bn-BD';
+            utter.volume = Math.min(1, Math.max(0, volumeRef.current / 100));
             window.speechSynthesis.speak(utter);
           } catch {
             // ignore fallback error
@@ -163,6 +170,10 @@ export default function PhoneAlarmPage() {
             charging: overrides.charging ?? batteryInfo.charging,
             micReady: overrides.micReady ?? micReady,
             notifReady: overrides.notifReady ?? notifReady,
+            volume: overrides.volume ?? volumeRef.current,
+            ...(overrides.location !== undefined ? { location: overrides.location } : {}),
+            ...(overrides.lastPhoto !== undefined ? { lastPhoto: overrides.lastPhoto } : {}),
+            ...(overrides.torchOn !== undefined ? { torchOn: overrides.torchOn } : {}),
           }),
         });
       } catch {
@@ -409,9 +420,214 @@ export default function PhoneAlarmPage() {
       }
     });
 
+    es.addEventListener('voice-message', (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate([300, 120, 300]);
+        }
+        setChatExchanges((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: `📩 ${payload.sender || 'Assistant'} (${payload.mode === 'voice' ? 'Voice Audio' : 'Text'}): ${payload.message}`,
+          },
+        ]);
+        if (payload.mode === 'voice' && payload.audioUrl) {
+          const audio = audioRef.current || new Audio();
+          audioRef.current = audio;
+          audio.muted = false;
+          audio.volume = Math.min(1, Math.max(0, volumeRef.current / 100));
+          audio.src = payload.audioUrl;
+          audio.play().catch(() => speakBanglaOnPhone(payload.voiceText || payload.message));
+        } else if (payload.mode === 'voice') {
+          speakBanglaOnPhone(payload.voiceText || payload.message);
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     es.addEventListener('stop-alarm', () => {
       stopAlarmPlayback();
       setActiveAlarm(null);
+    });
+
+    es.addEventListener('vibrate', () => {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate([400, 150, 400, 150, 500]);
+      }
+      setChatExchanges((prev) => [
+        ...prev,
+        { role: 'assistant', content: '📳 ল্যাপটপ থেকে ভাইব্রেট কমান্ড এসেছে।' },
+      ]);
+    });
+
+    es.addEventListener('chime', () => {
+      playAlarmPreview();
+      setChatExchanges((prev) => [
+        ...prev,
+        { role: 'assistant', content: '🔔 ল্যাপটপ থেকে অ্যালার্ট সাউন্ড বাজানো হয়েছে।' },
+      ]);
+    });
+
+    es.addEventListener('wake-lock', (event) => {
+      try {
+        const { enabled } = JSON.parse(event.data || '{}');
+        if (enabled && navigator.wakeLock?.request && !wakeLockRef.current) {
+          navigator.wakeLock.request('screen').then((lock) => {
+            wakeLockRef.current = lock;
+          }).catch(() => {});
+        } else if (!enabled && wakeLockRef.current) {
+          wakeLockRef.current.release?.().catch(() => {});
+          wakeLockRef.current = null;
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('sync-status', () => {
+      reportPhoneStatus();
+    });
+
+    es.addEventListener('start-mic', () => {
+      togglePhoneMicRef.current?.();
+    });
+
+    es.addEventListener('set-volume', (event) => {
+      try {
+        const { volume } = JSON.parse(event.data || '{}');
+        const nextVol = Math.min(100, Math.max(0, Number(volume ?? 100)));
+        volumeRef.current = nextVol;
+        setPhoneVolume(nextVol);
+        if (audioRef.current) audioRef.current.volume = nextVol / 100;
+        reportPhoneStatus({ volume: nextVol });
+        setChatExchanges((prev) => [
+          ...prev,
+          { role: 'assistant', content: `🔊 ভলিউম ${nextVol}% সেট করা হয়েছে।` },
+        ]);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('get-location', () => {
+      if (!navigator?.geolocation) {
+        setError('এই ব্রাউজারে GPS Location সাপোর্ট নেই বা HTTPS প্রয়োজন।');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const loc = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracy: Math.round(pos.coords.accuracy || 0),
+            updatedAt: new Date().toISOString(),
+          };
+          reportPhoneStatus({ location: loc });
+          setChatExchanges((prev) => [
+            ...prev,
+            { role: 'assistant', content: `📍 লোকেশন ল্যাপটপে পাঠানো হয়েছে (${loc.lat}, ${loc.lng})।` },
+          ]);
+        },
+        (err) => {
+          setError(`Location access error: ${err.message}`);
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
+
+    es.addEventListener('torch', async (event) => {
+      try {
+        const { enabled } = JSON.parse(event.data || '{}');
+        if (!enabled) {
+          torchStreamRef.current?.getTracks().forEach((t) => t.stop());
+          torchStreamRef.current = null;
+          reportPhoneStatus({ torchOn: false });
+          return;
+        }
+        if (!navigator?.mediaDevices?.getUserMedia) {
+          setError('Flashlight/Camera চালু করতে HTTPS বা ব্রাউজার পারমিশন প্রয়োজন।');
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+        });
+        const track = stream.getVideoTracks()[0];
+        const caps = track?.getCapabilities?.() || {};
+        if (!caps.torch) {
+          stream.getTracks().forEach((t) => t.stop());
+          setError('এই ডিভাইস বা ব্রাউজারে Web Flashlight (torch) সাপোর্ট করে না।');
+          return;
+        }
+        await track.applyConstraints({ advanced: [{ torch: true }] });
+        torchStreamRef.current = stream;
+        reportPhoneStatus({ torchOn: true });
+      } catch (err) {
+        setError(`Flashlight error: ${err?.message || 'Permission denied'}`);
+      }
+    });
+
+    es.addEventListener('capture-photo', async () => {
+      let stream = null;
+      try {
+        if (!navigator?.mediaDevices?.getUserMedia) {
+          setError('Camera চালু করতে HTTPS বা ক্যামেরা পারমিশন প্রয়োজন।');
+          return;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+        });
+        const video = document.createElement('video');
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play();
+        await new Promise((r) => setTimeout(r, 250));
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 240;
+        canvas.getContext('2d').drawImage(video, 0, 0, 320, 240);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+        await reportPhoneStatus({ lastPhoto: dataUrl });
+        setChatExchanges((prev) => [
+          ...prev,
+          { role: 'assistant', content: '📷 ক্যামেরা স্ন্যাপশট ল্যাপটপে পাঠানো হয়েছে।' },
+        ]);
+      } catch (err) {
+        setError(`Camera error: ${err?.message || 'Permission denied'}`);
+      } finally {
+        stream?.getTracks().forEach((t) => t.stop());
+      }
+    });
+
+    es.addEventListener('clipboard', async (event) => {
+      try {
+        const { text } = JSON.parse(event.data || '{}');
+        if (!text) return;
+        await navigator.clipboard?.writeText(text).catch(() => {});
+        setChatExchanges((prev) => [
+          ...prev,
+          { role: 'assistant', content: `📋 ক্লিপবোর্ড টেক্সট: ${text}` },
+        ]);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('open-url', (event) => {
+      try {
+        const { url } = JSON.parse(event.data || '{}');
+        if (!url) return;
+        setRemoteLinkCard(url);
+        if (/^(tel:|mailto:)/i.test(url)) {
+          window.location.href = url;
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      } catch {
+        // ignore
+      }
     });
 
     es.onerror = () => {
@@ -432,6 +648,7 @@ export default function PhoneAlarmPage() {
   useEffect(() => {
     return () => {
       stopAlarmPlayback();
+      torchStreamRef.current?.getTracks().forEach((t) => t.stop());
       wakeLockRef.current?.release?.().catch(() => {});
     };
   }, [stopAlarmPlayback]);
@@ -521,6 +738,8 @@ export default function PhoneAlarmPage() {
     }
   };
 
+  togglePhoneMicRef.current = togglePhoneMic;
+
   return (
     <div className="min-h-screen bg-[#070B14] hud-grid-bg text-[#F8FAFC] flex items-center justify-center p-4">
       <div className="jarvis-glass w-full max-w-md rounded-3xl p-6 space-y-5 border-[#00D9FF]/30">
@@ -587,6 +806,25 @@ export default function PhoneAlarmPage() {
             >
               Background: {pushStatus === 'active' ? 'Browser-Closed OK' : pushStatus === 'insecure-http' ? 'Needs HTTPS' : 'Tab Open'}
             </span>
+            <span className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0D1424] px-2.5 py-1 text-[#00D9FF]">
+              Vol: {phoneVolume}%
+            </span>
+          </div>
+        )}
+
+        {remoteLinkCard && (
+          <div className="rounded-xl border border-[#00D9FF]/35 bg-[#00D9FF]/10 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
+            <a
+              href={remoteLinkCard}
+              target="_blank"
+              rel="noreferrer"
+              className="text-[#00D9FF] underline truncate"
+            >
+              Open Sent Link: {remoteLinkCard}
+            </a>
+            <button type="button" onClick={() => setRemoteLinkCard('')} className="text-[#94A3B8]">
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 

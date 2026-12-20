@@ -10,12 +10,22 @@ import {
   Languages,
   Radio,
   Sparkles,
+  Smartphone,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { aiService } from '../services/jarvisApi';
+import { aiService, phoneMessagingService } from '../services/jarvisApi';
 import { getErrorMessage } from '../services/api';
 import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
+import { startWavRecorder } from '../utils/audioVad';
+import {
+  looksLikePhoneMessageCommand,
+  isConfirmationPhrase,
+  isCancellationPhrase,
+  buildConfirmationPrompt,
+} from '../utils/phoneMessagingHelper';
 import JarvisOrb from '../components/JarvisOrb';
 import VoiceWaveform from '../components/VoiceWaveform';
 import MarkdownRenderer from '../components/MarkdownRenderer';
@@ -41,6 +51,9 @@ export default function VoicePage() {
     typeof window !== 'undefined' && Boolean(window.nexusDesktop?.isDesktop)
   );
   const [manualText, setManualText] = useState('');
+  const [pendingPhoneDraft, setPendingPhoneDraft] = useState(null);
+  const [awaitingPhoneTextBody, setAwaitingPhoneTextBody] = useState(false);
+  const [recordingPhoneClip, setRecordingPhoneClip] = useState(false);
 
   const sendVoiceTurnRef = useRef(null);
   const handleIdleCheckInRef = useRef(null);
@@ -53,6 +66,17 @@ export default function VoicePage() {
   const lastActivityAtRef = useRef(Date.now());
   const welcomeTriggeredRef = useRef(false);
   const resumeTimeoutRef = useRef(null);
+  const pendingPhoneDraftRef = useRef(pendingPhoneDraft);
+  const awaitingPhoneTextBodyRef = useRef(awaitingPhoneTextBody);
+  const phoneRecorderRef = useRef(null);
+
+  useEffect(() => {
+    pendingPhoneDraftRef.current = pendingPhoneDraft;
+  }, [pendingPhoneDraft]);
+
+  useEffect(() => {
+    awaitingPhoneTextBodyRef.current = awaitingPhoneTextBody;
+  }, [awaitingPhoneTextBody]);
 
   useEffect(() => {
     conversationActiveRef.current = conversationActive;
@@ -109,6 +133,86 @@ export default function VoicePage() {
     [voice]
   );
 
+  const dispatchPendingPhoneDraft = useCallback(
+    async (draftToSend) => {
+      if (!draftToSend) return;
+      try {
+        const res = await phoneMessagingService.send({
+          contactId: draftToSend.contactId,
+          recipientName: draftToSend.recipientName,
+          rawCommand: draftToSend.rawCommand,
+          messageText: draftToSend.messageText || 'Recorded voice message',
+          mode: draftToSend.mode,
+          audioSource: draftToSend.audioSource || 'none',
+          channel: draftToSend.channel || 'auto',
+          language: draftToSend.language || 'auto',
+          audioFileName: draftToSend.audioFileName || '',
+          confirmed: true,
+        });
+        setPendingPhoneDraft(null);
+        pendingPhoneDraftRef.current = null;
+        const statusMsg =
+          draftToSend.language === 'bn'
+            ? `মেসেজ ${draftToSend.recipientName}-এর ফোনে সফলভাবে পাঠানো হয়েছে (${res.log?.channel || draftToSend.channel})।`
+            : `Message sent to ${draftToSend.recipientName} via ${res.log?.channel || draftToSend.channel}.`;
+        setExchanges((prev) => [...prev, { role: 'assistant', content: statusMsg }]);
+        showToast(statusMsg, 'success');
+        if (user?.assistantSettings?.voiceEnabled !== false) {
+          await voice.speak(statusMsg);
+        }
+      } catch (err) {
+        const errMsg = getErrorMessage(err, 'Failed to send phone message.');
+        setExchanges((prev) => [...prev, { role: 'assistant', content: `মেসেজ পাঠানো যায়নি: ${errMsg}` }]);
+        showToast(errMsg, 'error');
+        if (user?.assistantSettings?.voiceEnabled !== false) {
+          await voice.speak(
+            draftToSend.language === 'bn' ? `দুঃখিত, মেসেজ পাঠানো যায়নি। ${errMsg}` : `Sorry, failed to send: ${errMsg}`
+          );
+        }
+      }
+    },
+    [showToast, user?.assistantSettings?.voiceEnabled, voice]
+  );
+
+  const recordInlineVoiceClip = useCallback(
+    (baseDraft) =>
+      new Promise(async (resolve) => {
+        voice.stopListening();
+        setRecordingPhoneClip(true);
+        try {
+          phoneRecorderRef.current = await startWavRecorder({
+            autoStopOnSilence: true,
+            onComplete: async (wavBlob) => {
+              setRecordingPhoneClip(false);
+              phoneRecorderRef.current = null;
+              try {
+                const upRes = await phoneMessagingService.uploadRecordedAudio(wavBlob, speechLang);
+                resolve({
+                  ...baseDraft,
+                  mode: 'voice',
+                  audioSource: 'recorded',
+                  audioFileName: upRes.audioFileName,
+                  audioUrl: upRes.audioUrl,
+                  messageText: upRes.transcript || baseDraft.messageText || 'Recorded voice message',
+                });
+              } catch {
+                resolve(null);
+              }
+            },
+            onError: () => {
+              setRecordingPhoneClip(false);
+              phoneRecorderRef.current = null;
+              resolve(null);
+            },
+          });
+        } catch {
+          setRecordingPhoneClip(false);
+          resolve(null);
+        }
+      }),
+    [speechLang, voice]
+  );
+
   const handleVoiceTurn = async (text) => {
     const clean = text.trim();
     if (!clean || processing || processingRef.current) return;
@@ -119,6 +223,106 @@ export default function VoicePage() {
     setExchanges((prev) => [...prev, { role: 'user', content: clean }]);
 
     try {
+      // 1. Handle confirmation / cancellation of an active phone message draft
+      if (pendingPhoneDraftRef.current && !awaitingPhoneTextBodyRef.current) {
+        if (isConfirmationPhrase(clean)) {
+          await dispatchPendingPhoneDraft(pendingPhoneDraftRef.current);
+          return;
+        }
+        if (isCancellationPhrase(clean)) {
+          const isBn = pendingPhoneDraftRef.current.language === 'bn';
+          setPendingPhoneDraft(null);
+          pendingPhoneDraftRef.current = null;
+          const cancelReply = isBn ? 'ঠিক আছে, মেসেজ পাঠানো বাতিল করা হয়েছে।' : 'Okay, phone message cancelled.';
+          setExchanges((prev) => [...prev, { role: 'assistant', content: cancelReply }]);
+          if (user?.assistantSettings?.voiceEnabled !== false) {
+            await voice.speak(cancelReply);
+          }
+          return;
+        }
+      }
+
+      // 2. Handle second turn when waiting for text message body
+      if (pendingPhoneDraftRef.current && awaitingPhoneTextBodyRef.current) {
+        setAwaitingPhoneTextBody(false);
+        awaitingPhoneTextBodyRef.current = false;
+        const nextDraft = { ...pendingPhoneDraftRef.current, messageText: clean };
+        setPendingPhoneDraft(nextDraft);
+        pendingPhoneDraftRef.current = nextDraft;
+        const confirmPrompt = buildConfirmationPrompt(nextDraft);
+        setExchanges((prev) => [...prev, { role: 'assistant', content: confirmPrompt }]);
+        if (user?.assistantSettings?.voiceEnabled !== false) {
+          await voice.speak(confirmPrompt);
+        }
+        return;
+      }
+
+      // 3. Detect new Voice-to-Phone Messaging command seamlessly inside Voice Console
+      if (looksLikePhoneMessageCommand(clean)) {
+        const parseRes = await phoneMessagingService.parseVoice({ transcript: clean, lang: speechLang });
+        const p = parseRes.parsed || {};
+        let nextDraft = {
+          rawCommand: clean,
+          contactId: p.matchedContactId || null,
+          recipientName: p.recipientName || 'My Phone',
+          messageText: p.messageText || '',
+          mode: p.mode === 'voice' ? 'voice' : 'text',
+          audioSource: p.mode === 'voice' ? 'tts' : 'none',
+          channel: p.resolvedChannel || p.channel || 'auto',
+          language: p.language || 'auto',
+          audioFileName: '',
+          audioUrl: '',
+        };
+
+        if (p.needsMessageContent && nextDraft.mode === 'voice') {
+          const askRecord =
+            nextDraft.language === 'bn'
+              ? `ঠিক আছে! তোমার ${nextDraft.recipientName}-এর জন্য কী ভয়েস মেসেজ পাঠাতে চাও? এখন বলো, আমি রেকর্ড করছি।`
+              : `Okay! Speak the voice message you want to record for ${nextDraft.recipientName}.`;
+          setExchanges((prev) => [...prev, { role: 'assistant', content: askRecord }]);
+          if (user?.assistantSettings?.voiceEnabled !== false) {
+            await voice.speak(askRecord);
+          }
+          const recordedDraft = await recordInlineVoiceClip(nextDraft);
+          if (!recordedDraft) {
+            const failMsg = 'দুঃখিত, ভয়েস রেকর্ড করা যায়নি। আবার চেষ্টা করো।';
+            setExchanges((prev) => [...prev, { role: 'assistant', content: failMsg }]);
+            if (user?.assistantSettings?.voiceEnabled !== false) await voice.speak(failMsg);
+            return;
+          }
+          nextDraft = recordedDraft;
+        } else if (p.needsMessageContent && nextDraft.mode === 'text') {
+          setPendingPhoneDraft(nextDraft);
+          pendingPhoneDraftRef.current = nextDraft;
+          setAwaitingPhoneTextBody(true);
+          awaitingPhoneTextBodyRef.current = true;
+          const askText =
+            nextDraft.language === 'bn'
+              ? `ঠিক আছে! তোমার ${nextDraft.recipientName}-কে কী মেসেজ পাঠাতে চাও বলো?`
+              : `Sure! What text message should I send to ${nextDraft.recipientName}?`;
+          setExchanges((prev) => [...prev, { role: 'assistant', content: askText }]);
+          if (user?.assistantSettings?.voiceEnabled !== false) await voice.speak(askText);
+          return;
+        } else if (nextDraft.mode === 'voice' && nextDraft.messageText) {
+          const ttsPrev = await phoneMessagingService.previewAudio({
+            text: nextDraft.messageText,
+            lang: nextDraft.language,
+          });
+          nextDraft.audioFileName = ttsPrev.audioFileName;
+          nextDraft.audioUrl = ttsPrev.audioUrl;
+        }
+
+        setPendingPhoneDraft(nextDraft);
+        pendingPhoneDraftRef.current = nextDraft;
+        const confirmPrompt = buildConfirmationPrompt(nextDraft);
+        setExchanges((prev) => [...prev, { role: 'assistant', content: confirmPrompt }]);
+        if (user?.assistantSettings?.voiceEnabled !== false) {
+          await voice.speak(confirmPrompt);
+        }
+        return;
+      }
+
+      // 4. Default general Personal Assistant AI conversation
       const res = await aiService.chat({
         conversationId: conversationIdRef.current,
         message: clean,
@@ -300,6 +504,7 @@ export default function VoicePage() {
       if (resumeTimeoutRef.current) {
         clearTimeout(resumeTimeoutRef.current);
       }
+      phoneRecorderRef.current?.cancel?.();
     };
   }, []);
 
@@ -338,7 +543,7 @@ export default function VoicePage() {
 
   const orbState = voice.isMuted
     ? 'muted'
-    : voice.isListening
+    : voice.isListening || recordingPhoneClip
     ? 'listening'
     : processing || voice.isTranscribing
     ? 'thinking'
@@ -488,7 +693,9 @@ export default function VoicePage() {
         )}
 
         <div className="min-h-[28px] text-sm">
-          {voice.isMuted ? (
+          {recordingPhoneClip ? (
+            <p className="text-red-300 font-mono">Recording your voice message clip... speak now!</p>
+          ) : voice.isMuted ? (
             <p className="text-amber-300 font-mono">Microphone Muted</p>
           ) : voice.isTranscribing ? (
             <p className="text-[#00D9FF] font-mono">Transcribing your voice...</p>
@@ -588,6 +795,55 @@ export default function VoicePage() {
           </button>
         </form>
       </section>
+
+      {/* Inline Pending Phone Message Preview Card */}
+      {pendingPhoneDraft && (
+        <section className="jarvis-glass rounded-2xl p-4 border-2 border-[#00D9FF]/50 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Smartphone className="w-4 h-4 text-[#00D9FF]" />
+              Phone Message Confirmation ({pendingPhoneDraft.recipientName} via {pendingPhoneDraft.channel})
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingPhoneDraft(null);
+                setAwaitingPhoneTextBody(false);
+              }}
+              className="text-[#94A3B8] hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-sm text-[#E2E8F0]">
+            {pendingPhoneDraft.messageText || 'Waiting for your spoken message...'}
+          </p>
+          {pendingPhoneDraft.audioUrl && (
+            <audio controls src={pendingPhoneDraft.audioUrl} className="h-9 w-full" />
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPendingPhoneDraft(null);
+                setAwaitingPhoneTextBody(false);
+              }}
+              className="jarvis-btn-secondary text-xs"
+            >
+              Cancel ("না / বাতিল")
+            </button>
+            <button
+              type="button"
+              disabled={processing || (!pendingPhoneDraft.messageText && !pendingPhoneDraft.audioFileName)}
+              onClick={() => dispatchPendingPhoneDraft(pendingPhoneDraft)}
+              className="jarvis-btn-primary text-xs"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              Confirm &amp; Send ("হ্যাঁ / পাঠাও")
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Voice Transcript History */}
       {exchanges.length > 0 && (

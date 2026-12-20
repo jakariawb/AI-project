@@ -29,6 +29,7 @@ const env = {
   twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
   twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
   twilioFromNumber: process.env.TWILIO_FROM_NUMBER || '',
+  firebaseProjectId: process.env.FIREBASE_PROJECT_ID || 'ai-personal-assistant-ae127',
 };
 
 export const validateCriticalEnv = () => {

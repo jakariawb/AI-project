@@ -7,6 +7,7 @@ export const healthService = {
 export const authService = {
   register: (payload) => api.post('/auth/register', payload).then((r) => r.data),
   login: (payload) => api.post('/auth/login', payload).then((r) => r.data),
+  firebaseLogin: (payload) => api.post('/auth/firebase', payload).then((r) => r.data),
   logout: () => api.post('/auth/logout').then((r) => r.data),
   me: () => api.get('/auth/me').then((r) => r.data),
 };
@@ -94,4 +95,26 @@ export const settingsService = {
   clearData: (scope) => api.delete('/settings/data', { data: { scope, confirm: true } }).then((r) => r.data),
   deleteAccount: (password, confirmText) =>
     api.delete('/settings/account', { data: { password, confirmText } }).then((r) => r.data),
+};
+
+export const phoneMessagingService = {
+  listContacts: () => api.get('/phone-messaging/contacts').then((r) => r.data),
+  createContact: (payload) => api.post('/phone-messaging/contacts', payload).then((r) => r.data),
+  updateContact: (id, payload) =>
+    api.patch(`/phone-messaging/contacts/${id}`, payload).then((r) => r.data),
+  deleteContact: (id) => api.delete(`/phone-messaging/contacts/${id}`).then((r) => r.data),
+  parseVoice: (payload) => api.post('/phone-messaging/parse-voice', payload).then((r) => r.data),
+  previewAudio: (payload) => api.post('/phone-messaging/preview-audio', payload).then((r) => r.data),
+  uploadRecordedAudio: (audioBlob, lang = 'bn-BD') => {
+    const formData = new FormData();
+    formData.append('audio', audioBlob, 'voice-message.wav');
+    formData.append('lang', lang);
+    return api
+      .post('/phone-messaging/upload-audio', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      .then((r) => r.data);
+  },
+  send: (payload) => api.post('/phone-messaging/send', payload).then((r) => r.data),
+  history: () => api.get('/phone-messaging/history').then((r) => r.data),
 };

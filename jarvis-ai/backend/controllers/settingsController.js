@@ -376,6 +376,81 @@ export const sendPhoneCommand = asyncHandler(async (req, res) => {
     return res.json({ success: true, delivered, message: 'Phone alarm stopped.' });
   }
 
+  if (action === 'vibrate') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'vibrate', { ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Vibrated ${delivered} connected phone(s).` });
+  }
+
+  if (action === 'chime') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'chime', { ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Played chime on ${delivered} connected phone(s).` });
+  }
+
+  if (action === 'wake-lock') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'wake-lock', {
+      enabled: req.body?.enabled !== false,
+      ts: Date.now(),
+    });
+    return res.json({ success: true, delivered, message: `Updated screen awake mode on ${delivered} phone(s).` });
+  }
+
+  if (action === 'sync-status') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'sync-status', { ts: Date.now() });
+    return res.json({
+      success: true,
+      delivered,
+      connectedPhones: getConnectedPhones(req.user._id),
+      message: `Requested live status from ${delivered} phone(s).`,
+    });
+  }
+
+  if (action === 'start-mic') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'start-mic', { ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Triggered mic on ${delivered} phone(s).` });
+  }
+
+  if (action === 'get-location') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'get-location', { ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Requested GPS location from ${delivered} phone(s).` });
+  }
+
+  if (action === 'torch') {
+    const enabled = req.body?.enabled !== false;
+    const delivered = pushEventToPhoneClients(req.user._id, 'torch', { enabled, ts: Date.now() });
+    return res.json({
+      success: true,
+      delivered,
+      message: `Flashlight ${enabled ? 'ON' : 'OFF'} command sent to ${delivered} phone(s).`,
+    });
+  }
+
+  if (action === 'capture-photo') {
+    const delivered = pushEventToPhoneClients(req.user._id, 'capture-photo', { ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Requested camera snapshot from ${delivered} phone(s).` });
+  }
+
+  if (action === 'set-volume') {
+    const volume = Math.min(100, Math.max(0, Number(req.body?.volume ?? 100)));
+    const delivered = pushEventToPhoneClients(req.user._id, 'set-volume', { volume, ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Phone volume set to ${volume}%.` });
+  }
+
+  if (action === 'clipboard') {
+    const text = String(req.body?.text || '').trim();
+    if (!text) throw new ApiError(400, 'Clipboard text is required.');
+    const delivered = pushEventToPhoneClients(req.user._id, 'clipboard', { text, ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Sent text to ${delivered} phone clipboard(s).` });
+  }
+
+  if (action === 'open-url') {
+    const url = String(req.body?.url || '').trim();
+    if (!/^(https?:\/\/|tel:|mailto:)/i.test(url)) {
+      throw new ApiError(400, 'URL must start with http://, https://, tel:, or mailto:');
+    }
+    const delivered = pushEventToPhoneClients(req.user._id, 'open-url', { url, ts: Date.now() });
+    return res.json({ success: true, delivered, message: `Sent link to ${delivered} phone(s).` });
+  }
+
   if (action === 'speak') {
     const cleanMsg = String(message || '').trim();
     if (!cleanMsg) {
@@ -502,7 +577,19 @@ export const phoneAlarmStream = async (req, res, next) => {
 };
 
 export const phoneUpdateStatus = asyncHandler(async (req, res) => {
-  const { token, clientId, deviceName, battery, charging, micReady, notifReady } = req.body || {};
+  const {
+    token,
+    clientId,
+    deviceName,
+    battery,
+    charging,
+    micReady,
+    notifReady,
+    location,
+    lastPhoto,
+    torchOn,
+    volume,
+  } = req.body || {};
   const user = await verifyPhoneCompanionToken(token);
   const updated = updatePhoneClientStatus(user._id, clientId, {
     deviceName,
@@ -510,6 +597,10 @@ export const phoneUpdateStatus = asyncHandler(async (req, res) => {
     charging,
     micReady,
     notifReady,
+    location,
+    lastPhoto,
+    torchOn,
+    volume,
   });
   res.json({ success: true, updated });
 });
