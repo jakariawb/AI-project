@@ -118,3 +118,25 @@ export const phoneMessagingService = {
   send: (payload) => api.post('/phone-messaging/send', payload).then((r) => r.data),
   history: () => api.get('/phone-messaging/history').then((r) => r.data),
 };
+
+export const emailService = {
+  getConfig: () => api.get('/email/config').then((r) => r.data),
+  updateConfig: (payload) => api.put('/email/config', payload).then((r) => r.data),
+  testConnection: () => api.post('/email/test-connection').then((r) => r.data),
+  listCvs: () => api.get('/email/cvs').then((r) => r.data),
+  uploadCv: (file, label = '') => {
+    const formData = new FormData();
+    formData.append('cv', file);
+    if (label) formData.append('label', label);
+    return api
+      .post('/email/cvs/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      .then((r) => r.data);
+  },
+  setDefaultCv: (id) => api.patch(`/email/cvs/${id}/default`).then((r) => r.data),
+  deleteCv: (id) => api.delete(`/email/cvs/${id}`).then((r) => r.data),
+  parse: (payload) => api.post('/email/parse', payload).then((r) => r.data),
+  send: (payload) => api.post('/email/send', payload).then((r) => r.data),
+  history: () => api.get('/email/history').then((r) => r.data),
+};

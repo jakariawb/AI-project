@@ -8,6 +8,7 @@ import DashboardPage from '../pages/DashboardPage';
 import ChatPage from '../pages/ChatPage';
 import VoicePage from '../pages/VoicePage';
 import VoiceToPhonePage from '../pages/VoiceToPhonePage';
+import EmailAutomationPage from '../pages/EmailAutomationPage';
 import MemoryPage from '../pages/MemoryPage';
 import ProductivityPage from '../pages/ProductivityPage';
 import CodingPage from '../pages/CodingPage';
@@ -35,6 +36,7 @@ export default function AppRoutes() {
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/voice" element={<VoicePage />} />
         <Route path="/voice-phone" element={<VoiceToPhonePage />} />
+        <Route path="/email" element={<EmailAutomationPage />} />
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/productivity" element={<ProductivityPage />} />
         <Route path="/coding" element={<CodingPage />} />

@@ -22,6 +22,7 @@ import noteRoutes from './routes/noteRoutes.js';
 import fileRoutes from './routes/fileRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
 import phoneMessageRoutes from './routes/phoneMessageRoutes.js';
+import emailRoutes from './routes/emailRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,6 +112,7 @@ app.use('/api/notes', noteRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/phone-messaging', phoneMessageRoutes);
+app.use('/api/email', emailRoutes);
 
 if (env.serveFrontend && fs.existsSync(path.join(FRONTEND_DIST_DIR, 'index.html'))) {
   app.use(express.static(FRONTEND_DIST_DIR));

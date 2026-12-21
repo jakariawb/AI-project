@@ -35,10 +35,24 @@ if (typeof window !== 'undefined') {
     .catch(() => {});
 }
 
+const connectGmailWithGooglePopup = async () => {
+  const gmailProvider = new GoogleAuthProvider();
+  gmailProvider.addScope('https://www.googleapis.com/auth/gmail.send');
+  gmailProvider.setCustomParameters({ prompt: 'consent', access_type: 'online' });
+  const result = await signInWithPopup(firebaseAuth, gmailProvider);
+  const cred = GoogleAuthProvider.credentialFromResult(result);
+  return {
+    email: result.user?.email || '',
+    displayName: result.user?.displayName || '',
+    accessToken: cred?.accessToken || '',
+  };
+};
+
 export {
   firebaseApp,
   firebaseAuth,
   googleProvider,
+  connectGmailWithGooglePopup,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,

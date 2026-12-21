@@ -25,6 +25,7 @@ npm-debug.log*
 backend/uploads/*
 !backend/uploads/.gitkeep
 backend/uploads/voice-messages/
+backend/uploads/cvs/
 
 # OS & Editor files
 .DS_Store

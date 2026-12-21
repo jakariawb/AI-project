@@ -24,6 +24,13 @@ import Contact from '../models/Contact.js';
 import PhoneMessageLog from '../models/PhoneMessageLog.js';
 import { resolveMessagingChannel } from '../controllers/phoneMessageController.js';
 import { runPythonParseVoiceCommand } from '../services/pythonVoicePhoneService.js';
+import CvProfile from '../models/CvProfile.js';
+import EmailCampaign from '../models/EmailCampaign.js';
+import {
+  extractEmailAddresses,
+  runPythonParseEmailCommand,
+  runPythonBulkSendEmails,
+} from '../services/emailAutomationService.js';
 import Task from '../models/Task.js';
 import Note from '../models/Note.js';
 import { validateEmail, validatePassword, sanitizeTags, isValidObjectId } from '../utils/validators.js';
@@ -172,6 +179,9 @@ test('Express API health, protected routes, validation, and 404 handling', async
 
     const pmContactsRes = await fetch(`${baseUrl}/api/phone-messaging/contacts`);
     assert.equal(pmContactsRes.status, 401);
+
+    const emailCfgRes = await fetch(`${baseUrl}/api/email/config`);
+    assert.equal(emailCfgRes.status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -539,4 +549,66 @@ test('Voice-to-Phone Python parser, Contact/Log schemas, and channel resolution 
     status: 'delivered',
   });
   await waLog.validate();
+});
+
+test('Email Automation Python parser, bulk extractor, dry-run MIME attachment, and schemas work', async () => {
+  const sampleEmails = Array.from({ length: 20 }, (_, i) => `hr${i + 1}@company${i + 1}.com`);
+  const extracted = extractEmailAddresses(`${sampleEmails.join(', ')}, hr1@company1.com`);
+  assert.equal(extracted.length, 20);
+
+  const parsed = await runPythonParseEmailCommand({
+    command: 'এই ২০টি Email Address-এ আমার CV পাঠাও। প্রতিটি Email-এর সঙ্গে Junior Web Developer পদের জন্য একটি Professional Message পাঠাবে।',
+    extraEmailsText: sampleEmails.join('\n'),
+    senderName: 'Jakaria',
+    hasCv: true,
+  });
+  assert.equal(parsed.success, true);
+  assert.equal(parsed.recipients.length, 20);
+  assert.equal(parsed.attachCv, true);
+  assert.match(parsed.subject, /Junior Web Developer|Application|CV/i);
+  assert.ok(parsed.body.length > 40);
+
+  const cvDoc = new CvProfile({
+    userId: '507f1f77bcf86cd799439011',
+    label: 'My CV',
+    originalName: 'Jakaria_CV.pdf',
+    storedFileName: 'cv-123.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 2048,
+  });
+  await cvDoc.validate();
+
+  const tmpCvPath = path.join(os.tmpdir(), `nexus-cv-test-${Date.now()}.pdf`);
+  await fs.writeFile(tmpCvPath, Buffer.from('%PDF-1.4\n%test cv\n'));
+  try {
+    const dryRes = await runPythonBulkSendEmails({
+      recipients: sampleEmails.slice(0, 3).map((email) => ({ email })),
+      subject: parsed.subject,
+      body: parsed.body,
+      attachmentPath: tmpCvPath,
+      attachmentName: 'Jakaria_CV.pdf',
+      dryRun: true,
+      senderConfig: { senderName: 'Jakaria', gmailAddress: 'jakaria@example.com' },
+    });
+    assert.equal(dryRes.success, true);
+    assert.equal(dryRes.sentCount, 3);
+    assert.equal(dryRes.failedCount, 0);
+  } finally {
+    await fs.unlink(tmpCvPath).catch(() => {});
+  }
+
+  const campaign = new EmailCampaign({
+    userId: '507f1f77bcf86cd799439011',
+    jobRole: 'Junior Web Developer',
+    subject: parsed.subject,
+    body: parsed.body,
+    cvProfileId: cvDoc._id,
+    cvOriginalName: cvDoc.originalName,
+    totalRecipients: 3,
+    sentCount: 3,
+    failedCount: 0,
+    status: 'completed',
+    recipients: sampleEmails.slice(0, 3).map((email) => ({ email, status: 'sent' })),
+  });
+  await campaign.validate();
 });

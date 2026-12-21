@@ -33,6 +33,18 @@ import { getVapidPublicKey, sendWebPushToUser } from '../services/webPushService
 
 export const getSettings = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id).select('-password').lean();
+  const safeAssistantSettings = { ...(user.assistantSettings || {}) };
+  if (safeAssistantSettings.emailConfig) {
+    safeAssistantSettings.emailConfig = {
+      provider: safeAssistantSettings.emailConfig.provider || 'smtp',
+      senderName: safeAssistantSettings.emailConfig.senderName || '',
+      gmailAddress: safeAssistantSettings.emailConfig.gmailAddress || '',
+      smtpHost: safeAssistantSettings.emailConfig.smtpHost || 'smtp.gmail.com',
+      smtpPort: safeAssistantSettings.emailConfig.smtpPort || 587,
+      hasAppPassword: Boolean(safeAssistantSettings.emailConfig.gmailAppPassword),
+      hasAccessToken: Boolean(safeAssistantSettings.emailConfig.gmailAccessToken),
+    };
+  }
   res.json({
     success: true,
     settings: {
@@ -40,7 +52,7 @@ export const getSettings = asyncHandler(async (req, res) => {
       email: user.email,
       avatar: user.avatar,
       preferredLanguage: user.preferredLanguage,
-      assistantSettings: user.assistantSettings,
+      assistantSettings: safeAssistantSettings,
       aiUsage: user.aiUsage,
     },
   });

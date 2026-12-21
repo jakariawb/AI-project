@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   Sparkles,
   Smartphone,
+  Mail,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -96,6 +97,13 @@ export default function DashboardPage() {
       icon: Smartphone,
       to: '/voice-phone',
       accent: 'text-[#00D9FF]',
+    },
+    {
+      title: 'Email Automation',
+      desc: 'Draft bulk job emails, attach your CV, and send via Gmail',
+      icon: Mail,
+      to: '/email',
+      accent: 'text-[#22C55E]',
     },
     {
       title: 'Coding Studio',

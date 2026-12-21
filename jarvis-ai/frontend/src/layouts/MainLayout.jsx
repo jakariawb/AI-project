@@ -15,6 +15,7 @@ import {
   X,
   Activity,
   Smartphone,
+  Mail,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { healthService } from '../services/jarvisApi';
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { to: '/chat', label: 'AI Chat', icon: MessageSquare },
   { to: '/voice', label: 'Voice Assistant', icon: Mic },
   { to: '/voice-phone', label: 'Voice to Phone', icon: Smartphone },
+  { to: '/email', label: 'Email Automation', icon: Mail },
   { to: '/memory', label: 'AI Memory', icon: Brain },
   { to: '/productivity', label: 'Tasks & Notes', icon: CheckSquare },
   { to: '/coding', label: 'Coding Studio', icon: Code2 },

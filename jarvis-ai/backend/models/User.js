@@ -83,6 +83,48 @@ const assistantSettingsSchema = new mongoose.Schema(
       trim: true,
       maxlength: 80,
     },
+    emailConfig: {
+      provider: {
+        type: String,
+        enum: ['smtp', 'gmail_api'],
+        default: 'smtp',
+      },
+      senderName: {
+        type: String,
+        default: '',
+        trim: true,
+        maxlength: 80,
+      },
+      gmailAddress: {
+        type: String,
+        default: '',
+        trim: true,
+        lowercase: true,
+        maxlength: 120,
+      },
+      gmailAppPassword: {
+        type: String,
+        default: '',
+        trim: true,
+        maxlength: 160,
+      },
+      smtpHost: {
+        type: String,
+        default: 'smtp.gmail.com',
+        trim: true,
+        maxlength: 120,
+      },
+      smtpPort: {
+        type: Number,
+        default: 587,
+      },
+      gmailAccessToken: {
+        type: String,
+        default: '',
+        trim: true,
+        maxlength: 2048,
+      },
+    },
     customInstructions: {
       type: String,
       default: '',
