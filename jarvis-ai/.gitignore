@@ -26,6 +26,11 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 backend/uploads/voice-messages/
 backend/uploads/cvs/
+django-admin/db.sqlite3
+django-admin/.env
+django-admin/staticfiles/
+__pycache__/
+*.pyc
 
 # OS & Editor files
 .DS_Store

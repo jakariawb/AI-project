@@ -612,3 +612,44 @@ test('Email Automation Python parser, bulk extractor, dry-run MIME attachment, a
   });
   await campaign.validate();
 });
+
+test('Blocked user schema fields and protect middleware enforcement work cleanly', async () => {
+  const blockedUser = new User({
+    name: 'Blocked User',
+    email: 'blocked@example.com',
+    password: 'StrongPassword1!',
+    isBlocked: true,
+    blockedReason: 'Spam violation',
+    blockedAt: new Date(),
+  });
+  await blockedUser.validate();
+  assert.equal(blockedUser.isBlocked, true);
+  assert.equal(blockedUser.blockedReason, 'Spam violation');
+
+  const origFindById = User.findById;
+  const prevSecret = env.jwtSecret;
+  env.jwtSecret = env.jwtSecret || 'test-jwt-secret-key';
+  const token = jwt.sign({ userId: String(blockedUser._id) }, env.jwtSecret, { expiresIn: '1h' });
+
+  User.findById = () => ({
+    select: async () => blockedUser,
+  });
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.match(body.message, /blocked/i);
+    assert.equal(body.details?.code, 'ACCOUNT_BLOCKED');
+  } finally {
+    User.findById = origFindById;
+    env.jwtSecret = prevSecret;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -22,7 +22,8 @@ api.interceptors.response.use(
     const status = error?.response?.status;
     const url = error?.config?.url || '';
     const isAuthAttempt = url.includes('/auth/login') || url.includes('/auth/register');
-    if (status === 401 && !isAuthAttempt) {
+    const isAccountBlocked = status === 403 && error?.response?.data?.details?.code === 'ACCOUNT_BLOCKED';
+    if ((status === 401 && !isAuthAttempt) || (isAccountBlocked && !isAuthAttempt)) {
       notifyUnauthorized();
     }
     return Promise.reject(error);
@@ -30,11 +31,23 @@ api.interceptors.response.use(
 );
 
 export const getErrorMessage = (error, fallback = 'Something went wrong. Please try again.') => {
-  return (
-    error?.response?.data?.message ||
-    error?.message ||
-    fallback
-  );
+  if (error?.response?.data?.message) {
+    return error.response.data.message;
+  }
+  if (error?.response?.status >= 500) {
+    return 'Server error or backend offline on port 5000. Ensure the backend server and MongoDB are running.';
+  }
+  const fbCode = error?.code || '';
+  if (fbCode === 'auth/invalid-credential' || fbCode === 'auth/wrong-password' || fbCode === 'auth/user-not-found') {
+    return 'Invalid email or password. If you signed up with Google, click "Continue with Google" or use "Forgot password?".';
+  }
+  if (fbCode === 'auth/too-many-requests') {
+    return 'Too many failed attempts. Please wait a few minutes and try again.';
+  }
+  if (fbCode === 'auth/network-request-failed') {
+    return 'Network error while reaching Firebase Authentication. Check your internet connection.';
+  }
+  return error?.message || fallback;
 };
 
 export const streamChatRequest = async ({

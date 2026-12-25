@@ -87,6 +87,7 @@ export default function EmailAutomationPage() {
   const [awaitingVoiceConfirm, setAwaitingVoiceConfirm] = useState(false);
   const [campaigns, setCampaigns] = useState([]);
   const [expandedCampaignId, setExpandedCampaignId] = useState(null);
+  const [connectionError, setConnectionError] = useState('');
 
   const voiceHandlerRef = useRef(null);
   const draftRef = useRef(draft);
@@ -202,13 +203,37 @@ export default function EmailAutomationPage() {
     }
   };
 
+  const handleResetToEnvConfig = async () => {
+    setSavingConfig(true);
+    setConnectionError('');
+    try {
+      const res = await emailService.updateConfig({ resetToEnv: true });
+      const c = res.config;
+      setEmailConfig(c);
+      setCfgProvider(c?.provider || 'smtp');
+      setCfgGmailAddress(c?.gmailAddress || '');
+      setCfgSmtpHost(c?.smtpHost || 'smtp.gmail.com');
+      setCfgSmtpPort(c?.smtpPort || 587);
+      setCfgAppPassword('');
+      setCfgAccessToken('');
+      showToast(`Switched to backend/.env (${c?.gmailAddress || 'env'})!`, 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not reset email config.'), 'error');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   const handleTestConnection = async () => {
     setTestingConfig(true);
+    setConnectionError('');
     try {
       const res = await emailService.testConnection();
       showToast(res.detail || 'SMTP/Gmail connection successful!', 'success');
     } catch (err) {
-      showToast(getErrorMessage(err, 'Email connection test failed.'), 'error');
+      const msg = getErrorMessage(err, 'Email connection test failed.');
+      setConnectionError(msg);
+      showToast(msg, 'error');
     } finally {
       setTestingConfig(false);
     }
@@ -216,6 +241,7 @@ export default function EmailAutomationPage() {
 
   const handleConnectGoogleGmail = async () => {
     setSavingConfig(true);
+    setConnectionError('');
     try {
       const googleRes = await connectGmailWithGooglePopup();
       if (!googleRes.accessToken) {
@@ -232,7 +258,9 @@ export default function EmailAutomationPage() {
       if (googleRes.email) setCfgGmailAddress(googleRes.email);
       showToast(`Connected Gmail API as ${googleRes.email || 'Google Account'}!`, 'success');
     } catch (err) {
-      showToast(getErrorMessage(err, 'Could not connect Google Gmail API.'), 'error');
+      const msg = getErrorMessage(err, 'Could not connect Google Gmail API.');
+      setConnectionError(msg);
+      showToast(msg, 'error');
     } finally {
       setSavingConfig(false);
     }
@@ -397,6 +425,7 @@ export default function EmailAutomationPage() {
         }
       } catch (err) {
         const msg = getErrorMessage(err, 'Failed to send bulk emails.');
+        setConnectionError(msg);
         showToast(msg, 'error');
         await loadAll();
         if (user?.assistantSettings?.voiceEnabled !== false) {
@@ -498,6 +527,41 @@ export default function EmailAutomationPage() {
           </button>
         </div>
       </div>
+
+      {/* Inline Delivery / Connection Troubleshooting Banner */}
+      {connectionError && (
+        <section className="jarvis-glass rounded-2xl p-4 border border-red-500/40 bg-red-500/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs text-red-200 space-y-1">
+            <p className="font-semibold flex items-center gap-1.5 text-red-300">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              Email Delivery Error
+            </p>
+            <p className="font-mono break-all">{connectionError}</p>
+            <p className="text-[#E2E8F0]">
+              If your Antivirus Mail Shield or network blocks SMTP AUTH/ports 465/587, click{' '}
+              <strong>Use Gmail API (HTTPS Port 443)</strong> instead.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={savingConfig}
+              onClick={handleConnectGoogleGmail}
+              className="jarvis-btn-primary text-xs"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Use Gmail API (HTTPS 443)
+            </button>
+            <button
+              type="button"
+              onClick={() => setConnectionError('')}
+              className="jarvis-btn-secondary text-xs py-1.5 px-2.5"
+            >
+              Dismiss
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Secure Sender Configuration Drawer */}
       {showConfigPanel && (
@@ -606,15 +670,25 @@ export default function EmailAutomationPage() {
             )}
 
             <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                disabled={savingConfig || testingConfig}
-                onClick={handleConnectGoogleGmail}
-                className="jarvis-btn-secondary text-xs border-[#00D9FF]/40 text-[#00D9FF]"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Connect Gmail with Google (HTTPS Port 443)
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={savingConfig || testingConfig}
+                  onClick={handleConnectGoogleGmail}
+                  className="jarvis-btn-secondary text-xs border-[#00D9FF]/40 text-[#00D9FF]"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Connect Gmail with Google (HTTPS Port 443)
+                </button>
+                <button
+                  type="button"
+                  disabled={savingConfig || testingConfig}
+                  onClick={handleResetToEnvConfig}
+                  className="jarvis-btn-secondary text-xs"
+                >
+                  Use backend/.env
+                </button>
+              </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"

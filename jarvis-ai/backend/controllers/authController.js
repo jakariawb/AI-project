@@ -11,11 +11,23 @@ const sanitizeUser = (user) => ({
   email: user.email,
   avatar: user.avatar,
   preferredLanguage: user.preferredLanguage,
+  isBlocked: Boolean(user.isBlocked),
+  blockedReason: user.blockedReason || '',
   assistantSettings: user.assistantSettings,
   aiUsage: user.aiUsage,
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 });
+
+const assertUserNotBlocked = (user) => {
+  if (!user?.isBlocked) return;
+  const reason = user.blockedReason ? ` (${user.blockedReason})` : '';
+  throw new ApiError(
+    403,
+    `Your account has been blocked by an administrator${reason}.`,
+    { code: 'ACCOUNT_BLOCKED' }
+  );
+};
 
 export const register = asyncHandler(async (req, res) => {
   const { name, email, password, preferredLanguage } = req.body;
@@ -66,6 +78,15 @@ export const login = asyncHandler(async (req, res) => {
     throw new ApiError(401, 'Invalid email or password.');
   }
 
+  assertUserNotBlocked(user);
+
+  if (user.authProvider === 'firebase' && !user.password) {
+    throw new ApiError(
+      401,
+      'This account uses Google/Firebase Sign-In. Click "Continue with Google" or use "Forgot password?".'
+    );
+  }
+
   const isMatch = await user.comparePassword(password);
   if (!isMatch) {
     throw new ApiError(401, 'Invalid email or password.');
@@ -113,6 +134,7 @@ export const firebaseLogin = asyncHandler(async (req, res) => {
   });
 
   if (user) {
+    assertUserNotBlocked(user);
     let changed = false;
     if (!user.firebaseUid) {
       user.firebaseUid = fbUser.uid;

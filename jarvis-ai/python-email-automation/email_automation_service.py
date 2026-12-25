@@ -286,9 +286,12 @@ def _open_smtp_attempt(
     use_ssl: bool,
     sender_email: str,
     app_password: str,
+    initial_response_ok: bool = True,
 ):
     ctx = ssl.create_default_context()
     step = "connect"
+    server_banner = ""
+    auth_mechs = ""
     try:
         if use_ssl:
             server = _SniSmtpSsl(verify_hostname, local_hostname="localhost", timeout=15, context=ctx)
@@ -306,13 +309,20 @@ def _open_smtp_attempt(
             server.starttls(context=ctx)
             step = "ehlo_tls"
             server.ehlo()
+        server_banner = (
+            (server.ehlo_resp or b"").decode("utf-8", errors="replace").splitlines()[0][:80]
+            if server.ehlo_resp
+            else ""
+        )
+        auth_mechs = str(server.esmtp_features.get("auth", ""))
         step = "login"
-        server.login(sender_email, app_password)
+        server.login(sender_email, app_password, initial_response_ok=initial_response_ok)
         return server
     except smtplib.SMTPAuthenticationError:
         raise
     except Exception as exc:
-        raise RuntimeError(f"[{step}] {exc}") from exc
+        extra = f" (banner='{server_banner}', auth='{auth_mechs}')" if step == "login" and server_banner else ""
+        raise RuntimeError(f"[{step}] {exc}{extra}") from exc
 
 
 def _connect_smtp_with_fallback(smtp_host: str, smtp_port: int, sender_email: str, app_password: str):
@@ -358,6 +368,7 @@ def _connect_smtp_with_fallback(smtp_host: str, smtp_port: int, sender_email: st
                     use_ssl,
                     sender_email,
                     app_password,
+                    initial_response_ok=(port != 587),
                 )
                 return srv, label
             except smtplib.SMTPAuthenticationError as auth_exc:

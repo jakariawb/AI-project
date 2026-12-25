@@ -64,9 +64,17 @@ export const AuthProvider = ({ children }) => {
         code === 'auth/operation-not-allowed' ||
         code === 'auth/wrong-password'
       ) {
-        const data = await authService.login({ email, password });
-        setUser(data.user);
-        return data.user;
+        try {
+          const data = await authService.login({ email, password });
+          setUser(data.user);
+          return data.user;
+        } catch (localErr) {
+          // If backend returned 401 and Firebase had already rejected the credentials, keep clear message
+          if (localErr?.response?.status === 401 && localErr?.response?.data?.message) {
+            throw localErr;
+          }
+          throw localErr;
+        }
       }
       throw fbErr;
     }

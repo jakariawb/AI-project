@@ -72,6 +72,7 @@ export const updateEmailConfig = asyncHandler(async (req, res) => {
     smtpHost,
     smtpPort,
     gmailAccessToken,
+    resetToEnv = false,
   } = req.body || {};
 
   const user = await User.findById(req.user._id);
@@ -82,26 +83,35 @@ export const updateEmailConfig = asyncHandler(async (req, res) => {
   }
   const cfg = user.assistantSettings.emailConfig;
 
-  if (provider && ['smtp', 'gmail_api'].includes(provider)) {
-    cfg.provider = provider;
-  }
-  if (senderName !== undefined) {
-    cfg.senderName = String(senderName).trim().slice(0, 80);
-  }
-  if (gmailAddress !== undefined) {
-    cfg.gmailAddress = String(gmailAddress).trim().toLowerCase().slice(0, 120);
-  }
-  if (gmailAppPassword !== undefined && String(gmailAppPassword).trim()) {
-    cfg.gmailAppPassword = String(gmailAppPassword).replace(/\s+/g, '').slice(0, 160);
-  }
-  if (smtpHost !== undefined) {
-    cfg.smtpHost = String(smtpHost).trim().slice(0, 120) || 'smtp.gmail.com';
-  }
-  if (smtpPort !== undefined && !Number.isNaN(Number(smtpPort))) {
-    cfg.smtpPort = Math.min(65535, Math.max(1, Number(smtpPort)));
-  }
-  if (gmailAccessToken !== undefined && String(gmailAccessToken).trim()) {
-    cfg.gmailAccessToken = String(gmailAccessToken).trim().slice(0, 2048);
+  if (resetToEnv) {
+    cfg.provider = 'smtp';
+    cfg.gmailAddress = '';
+    cfg.gmailAppPassword = '';
+    cfg.gmailAccessToken = '';
+    cfg.smtpHost = 'smtp.gmail.com';
+    cfg.smtpPort = 587;
+  } else {
+    if (provider && ['smtp', 'gmail_api'].includes(provider)) {
+      cfg.provider = provider;
+    }
+    if (senderName !== undefined) {
+      cfg.senderName = String(senderName).trim().slice(0, 80);
+    }
+    if (gmailAddress !== undefined) {
+      cfg.gmailAddress = String(gmailAddress).trim().toLowerCase().slice(0, 120);
+    }
+    if (gmailAppPassword !== undefined && String(gmailAppPassword).trim()) {
+      cfg.gmailAppPassword = String(gmailAppPassword).replace(/\s+/g, '').slice(0, 160);
+    }
+    if (smtpHost !== undefined) {
+      cfg.smtpHost = String(smtpHost).trim().slice(0, 120) || 'smtp.gmail.com';
+    }
+    if (smtpPort !== undefined && !Number.isNaN(Number(smtpPort))) {
+      cfg.smtpPort = Math.min(65535, Math.max(1, Number(smtpPort)));
+    }
+    if (gmailAccessToken !== undefined && String(gmailAccessToken).trim()) {
+      cfg.gmailAccessToken = String(gmailAccessToken).trim().slice(0, 2048);
+    }
   }
 
   await user.save();

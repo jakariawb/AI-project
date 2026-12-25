@@ -1,0 +1,121 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row mb-3">
+    <div class="col-md-2">
+      <div class="small-box bg-secondary">
+        <div class="inner">
+          <h3>{{ counts.mongo_users }}</h3>
+          <p>MongoDB Users</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-2">
+      <div class="small-box bg-info">
+        <div class="inner">
+          <h3>{{ counts.contacts }}</h3>
+          <p>Phone Contacts</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="small-box bg-warning">
+        <div class="inner">
+          <h3>{{ counts.tasks }}</h3>
+          <p>Automation Tasks</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-2">
+      <div class="small-box bg-success">
+        <div class="inner">
+          <h3>{{ counts.voice_messages }}</h3>
+          <p>Voice Messages</p>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="small-box bg-primary">
+        <div class="inner">
+          <h3>{{ counts.email_campaigns }}</h3>
+          <p>Email Campaigns</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mb-3">
+    <a href="{% url 'admin-sync-mongodb' %}" class="btn btn-sm btn-info">
+      <i class="fas fa-sync-alt"></i> Sync Live Users &amp; Data from MongoDB
+    </a>
+  </div>
+
+  <div class="row">
+    <div class="col-md-6">
+      <div class="card card-outline card-info">
+        <div class="card-header"><h3 class="card-title">Node Backend &amp; Python Scripts</h3></div>
+        <div class="card-body">
+          <p><strong>Python Runtime:</strong> {{ python_version }}</p>
+          <p>
+            <strong>Node Backend ({{ backend_url }}):</strong>
+            {% if backend_health.reachable %}
+              <span class="badge badge-success">ONLINE ({{ backend_health.status_code }})</span>
+            {% else %}
+              <span class="badge badge-danger">UNREACHABLE</span>
+            {% endif %}
+          </p>
+          <pre style="white-space:pre-wrap;font-size:12px;">{{ backend_health.detail }}</pre>
+          <hr />
+          {% for sc in scripts %}
+            <p class="mb-1">
+              <strong>{{ sc.name }}:</strong>
+              {% if sc.exists and sc.compiled %}
+                <span class="badge badge-success">VALID</span>
+              {% elif sc.exists %}
+                <span class="badge badge-danger">SYNTAX ERROR: {{ sc.error }}</span>
+              {% else %}
+                <span class="badge badge-warning">NOT FOUND</span>
+              {% endif %}
+            </p>
+          {% endfor %}
+
+          <form method="post" class="mt-3 d-flex" style="gap: 8px;">
+            {% csrf_token %}
+            <button type="submit" name="test_target" value="voice_parse" class="btn btn-sm btn-info">
+              Test Voice-to-Phone Parser
+            </button>
+            <button type="submit" name="test_target" value="email_parse" class="btn btn-sm btn-primary">
+              Test Email Automation Parser
+            </button>
+          </form>
+
+          {% if smoke_result %}
+            <div class="mt-3 alert {% if smoke_result.code == 0 %}alert-success{% else %}alert-danger{% endif %}">
+              <strong>{{ smoke_result.target }} (exit {{ smoke_result.code }}):</strong>
+              <pre style="white-space:pre-wrap;color:#fff;margin-top:6px;">{{ smoke_result.output }}</pre>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-6">
+      <div class="card card-outline card-primary">
+        <div class="card-header"><h3 class="card-title">Installed Python Packages</h3></div>
+        <div class="card-body p-0">
+          <table class="table table-sm table-striped mb-0">
+            <thead>
+              <tr><th>Package</th><th>Version</th></tr>
+            </thead>
+            <tbody>
+              {% for name, ver in packages %}
+                <tr><td>{{ name }}</td><td><code>{{ ver }}</code></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

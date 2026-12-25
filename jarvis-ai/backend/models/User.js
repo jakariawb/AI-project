@@ -186,6 +186,21 @@ const userSchema = new mongoose.Schema(
       trim: true,
       maxlength: 40,
     },
+    isBlocked: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    blockedReason: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 300,
+    },
+    blockedAt: {
+      type: Date,
+      default: null,
+    },
     assistantSettings: {
       type: assistantSettingsSchema,
       default: () => ({}),
@@ -207,8 +222,12 @@ userSchema.pre('save', async function hashPassword(next) {
 });
 
 userSchema.methods.comparePassword = async function comparePassword(candidatePassword) {
-  if (!this.password) return false;
-  return bcrypt.compare(candidatePassword, this.password);
+  if (!this.password || !candidatePassword) return false;
+  try {
+    return await bcrypt.compare(candidatePassword, this.password);
+  } catch {
+    return false;
+  }
 };
 
 const User = mongoose.model('User', userSchema);

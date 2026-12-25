@@ -1,0 +1,357 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static jazzmin admin_dashboard_tags %}
+{% get_jazzmin_ui_tweaks as jazzmin_ui %}
+
+{% block bodyclass %}{{ block.super }} dashboard{% endblock %}
+
+{% block content_title %} {% trans 'Admin Dashboard — Results & Resources' %} {% endblock %}
+
+{% block breadcrumbs %}
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{% url 'admin:index' %}">{% trans 'Home' %}</a></li>
+        <li class="breadcrumb-item">{% trans 'Dashboard' %}</li>
+    </ol>
+{% endblock %}
+
+{% block content %}
+    {% get_dashboard_metrics as metrics %}
+    {% get_side_menu using="app_list" as dashboard_list %}
+    {% if dashboard_list %}
+        {% widthratio dashboard_list|length 2 1 as middle %}
+    {% endif %}
+
+    <div class="col-12 mb-3">
+        <!-- Quick Control Bar -->
+        <div class="card card-outline card-info mb-3">
+            <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between" style="gap: 10px;">
+                <div class="d-flex flex-wrap align-items-center" style="gap: 8px;">
+                    <a href="{% url 'admin-sync-mongodb' %}" class="btn btn-sm btn-info">
+                        <i class="fas fa-sync-alt"></i> Sync Live MongoDB
+                    </a>
+                    <a href="{% url 'admin-diagnostics' %}" class="btn btn-sm btn-primary">
+                        <i class="fas fa-stethoscope"></i> System Diagnostics
+                    </a>
+                    <a href="{% url 'admin-export-mongo-users' 'xlsx' %}" class="btn btn-sm btn-success">
+                        <i class="fas fa-file-excel"></i> Export Users (.xlsx)
+                    </a>
+                    <a href="{% url 'admin-export-mongo-users' 'pdf' %}" class="btn btn-sm btn-warning">
+                        <i class="fas fa-file-pdf"></i> Export Users (.pdf)
+                    </a>
+                    <a href="{% url 'swagger-ui' %}" class="btn btn-sm btn-secondary">
+                        <i class="fas fa-book-open"></i> Swagger API
+                    </a>
+                </div>
+
+                <form action="/admin/core/mongouser/" method="get" class="form-inline">
+                    <div class="input-group input-group-sm">
+                        <input type="text" name="q" class="form-control" placeholder="Search users by name or email..." />
+                        <div class="input-group-append">
+                            <button type="submit" class="btn btn-info"><i class="fas fa-search"></i></button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Top KPI Summary Cards -->
+        <div class="row">
+            <div class="col-lg-3 col-sm-6">
+                <div class="small-box bg-info">
+                    <div class="inner">
+                        <h3>{{ metrics.total_users }}</h3>
+                        <p>Database Users ({{ metrics.active_users }} Active / {{ metrics.blocked_users }} Blocked)</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-users"></i></div>
+                    <a href="/admin/core/mongouser/" class="small-box-footer">Manage &amp; Block/Unblock <i class="fas fa-arrow-circle-right"></i></a>
+                </div>
+            </div>
+
+            <div class="col-lg-3 col-sm-6">
+                <div class="small-box bg-warning">
+                    <div class="inner">
+                        <h3>{{ metrics.total_tasks }}</h3>
+                        <p>Tasks ({{ metrics.completed_tasks }} Done / {{ metrics.pending_tasks }} Pending)</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-tasks"></i></div>
+                    <a href="/admin/core/automationtask/" class="small-box-footer">View All Tasks <i class="fas fa-arrow-circle-right"></i></a>
+                </div>
+            </div>
+
+            <div class="col-lg-3 col-sm-6">
+                <div class="small-box bg-success">
+                    <div class="inner">
+                        <h3>{{ metrics.delivered_voice }}/{{ metrics.total_voice }}</h3>
+                        <p>Voice-to-Phone Delivered ({{ metrics.failed_voice }} Failed)</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-microphone-alt"></i></div>
+                    <a href="/admin/core/voicemessagerecord/" class="small-box-footer">View Voice Logs <i class="fas fa-arrow-circle-right"></i></a>
+                </div>
+            </div>
+
+            <div class="col-lg-3 col-sm-6">
+                <div class="small-box bg-primary">
+                    <div class="inner">
+                        <h3>{{ metrics.emails_sent }}/{{ metrics.emails_total }}</h3>
+                        <p>Bulk Emails Sent ({{ metrics.total_campaigns }} Campaigns)</p>
+                    </div>
+                    <div class="icon"><i class="fas fa-envelope-open-text"></i></div>
+                    <a href="/admin/core/emailcampaignrecord/" class="small-box-footer">View Campaigns <i class="fas fa-arrow-circle-right"></i></a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Analytics & System Resources Row -->
+        <div class="row">
+            <div class="col-lg-7">
+                <div class="card card-outline card-info mb-3">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fas fa-chart-bar mr-1"></i> Results &amp; Delivery Analytics</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between text-sm mb-1">
+                                <span>Active Users vs Blocked Users</span>
+                                <strong>{{ metrics.active_user_pct }}% Active ({{ metrics.blocked_users }} Blocked)</strong>
+                            </div>
+                            <div class="progress progress-sm">
+                                <div class="progress-bar bg-success" style="width: {{ metrics.active_user_pct }}%"></div>
+                                <div class="progress-bar bg-danger" style="width: {{ metrics.blocked_user_pct }}%"></div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between text-sm mb-1">
+                                <span>Task Completion Result</span>
+                                <strong>{{ metrics.task_pct }}% ({{ metrics.completed_tasks }}/{{ metrics.total_tasks }})</strong>
+                            </div>
+                            <div class="progress progress-sm">
+                                <div class="progress-bar bg-warning" style="width: {{ metrics.task_pct }}%"></div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between text-sm mb-1">
+                                <span>Voice-to-Phone Delivery Rate</span>
+                                <strong>{{ metrics.voice_pct }}% ({{ metrics.delivered_voice }}/{{ metrics.total_voice }})</strong>
+                            </div>
+                            <div class="progress progress-sm">
+                                <div class="progress-bar bg-info" style="width: {{ metrics.voice_pct }}%"></div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-between text-sm mb-1">
+                                <span>Email Campaign Delivery Rate</span>
+                                <strong>{{ metrics.email_pct }}% ({{ metrics.emails_sent }}/{{ metrics.emails_total }})</strong>
+                            </div>
+                            <div class="progress progress-sm">
+                                <div class="progress-bar bg-primary" style="width: {{ metrics.email_pct }}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="card card-outline card-success mb-3">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fas fa-server mr-1"></i> System Resources &amp; Health</h3>
+                    </div>
+                    <div class="card-body">
+                        <p class="mb-2">
+                            <strong>Node Backend ({{ metrics.resources.backend_url }}):</strong>
+                            {% if metrics.resources.backend_online %}
+                                <span class="badge badge-success">ONLINE</span>
+                            {% else %}
+                                <span class="badge badge-danger">OFFLINE</span>
+                            {% endif %}
+                            {% if metrics.resources.backend_db_ok %}
+                                <span class="badge badge-info">MongoDB Connected</span>
+                            {% endif %}
+                        </p>
+                        <p class="mb-2"><strong>Runtime:</strong> Python {{ metrics.resources.python_version }} &bull; {{ metrics.resources.os_name }}</p>
+                        <p class="mb-2"><strong>Admin SQLite DB:</strong> {{ metrics.resources.db_size_kb }} KB &bull; <strong>Contacts:</strong> {{ metrics.total_contacts }} &bull; <strong>Audits:</strong> {{ metrics.total_audit_logs }}</p>
+
+                        <div class="mt-3">
+                            <div class="d-flex justify-content-between text-sm mb-1">
+                                <span>Disk Resource Usage</span>
+                                <strong>{{ metrics.resources.disk_used_gb }} GB / {{ metrics.resources.disk_total_gb }} GB ({{ metrics.resources.disk_pct }}%)</strong>
+                            </div>
+                            <div class="progress progress-sm">
+                                <div class="progress-bar bg-info" style="width: {{ metrics.resources.disk_pct }}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live User Control Table (with 1-Click Block/Unblock) & Recent Audits -->
+        <div class="row">
+            <div class="col-lg-7">
+                <div class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="m-0"><i class="fas fa-user-lock mr-1"></i> Recent Database Users (Quick Block / Unblock)</h5>
+                        <a href="/admin/core/mongouser/" class="btn btn-xs btn-outline-info">View All</a>
+                    </div>
+                    <div class="card-body p-0 table-responsive">
+                        <table class="table table-sm table-striped mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Status</th>
+                                    <th>Msgs</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for u in metrics.recent_users %}
+                                    <tr>
+                                        <td><a href="/admin/core/mongouser/{{ u.pk }}/change/">{{ u.name }}</a></td>
+                                        <td>{{ u.email }}</td>
+                                        <td>
+                                            {% if u.is_blocked %}
+                                                <span class="badge badge-danger">BLOCKED</span>
+                                            {% else %}
+                                                <span class="badge badge-success">ACTIVE</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>{{ u.total_messages }}</td>
+                                        <td>
+                                            {% if u.is_blocked %}
+                                                <a href="{% url 'admin-toggle-mongo-user-block' u.pk %}" class="btn btn-xs btn-success">Unblock</a>
+                                            {% else %}
+                                                <a href="{% url 'admin-toggle-mongo-user-block' u.pk %}" class="btn btn-xs btn-danger">Block</a>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% empty %}
+                                    <tr><td colspan="5" class="text-center text-muted py-3">No MongoDB users synced yet. Click "Sync Live MongoDB".</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="m-0"><i class="fas fa-history mr-1"></i> Recent Admin Audit Logs</h5>
+                        <a href="/admin/core/auditlog/" class="btn btn-xs btn-outline-secondary">All Logs</a>
+                    </div>
+                    <div class="card-body p-0 table-responsive">
+                        <table class="table table-sm mb-0">
+                            <thead>
+                                <tr><th>Action</th><th>Model</th><th>Detail</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for log in metrics.recent_audits %}
+                                    <tr>
+                                        <td><span class="badge badge-info">{{ log.action }}</span></td>
+                                        <td>{{ log.target_model }}</td>
+                                        <td class="text-truncate" style="max-width: 180px;">{{ log.detail }}</td>
+                                    </tr>
+                                {% empty %}
+                                    <tr><td colspan="3" class="text-center text-muted py-3">No admin events recorded yet.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-9 col-12">
+        <div class="row">
+            <div class="col-md-6 col-sm-12">
+                {% for app in dashboard_list %}
+                    <div class="card mb-3">
+                        <div class="card-header">
+                            <h5 class="m-0">{{ app.name }}</h5>
+                        </div>
+                        <div class="card-body">
+                            <table class="table table-sm">
+                                <tbody>
+                                {% for model in app.models %}
+                                    <tr>
+                                        <td>
+                                            {% if model.url %}<a href="{{ model.url }}">{{ model.name }}</a>{% else %}{{ model.name }}{% endif %}
+                                        </td>
+                                        <td>
+                                            <div class="btn-group float-end">
+                                                {% if model.add_url %}
+                                                    <a href="{{ model.add_url }}" class="btn btn-sm {{ jazzmin_ui.button_classes.success }} addlink">{% trans 'Add' %}</a>
+                                                {% endif %}
+                                                {% if model.url %}
+                                                    {% if model.view_only %}
+                                                        <a href="{{ model.url }}" class="btn btn-sm {{ jazzmin_ui.button_classes.info }} viewlink">{% trans 'View' %}</a>
+                                                    {% else %}
+                                                        <a href="{{ model.url }}" class="btn btn-sm {{ jazzmin_ui.button_classes.info }} changelink">{% if model.custom %}{% trans 'Go' %}{% else %}{% trans 'Change' %}{% endif %}</a>
+                                                    {% endif %}
+                                                {% endif %}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {% if forloop.counter == middle|add:"0" %}
+                    </div>
+                    <div class="col-md-6 col-sm-12">
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-3 col-12">
+        <div id="content-related">
+            <div class="module" id="recent-actions-module">
+                <h4 class="mb-3">{% trans 'Recent actions' %}</h4>
+                {% load log %}
+                {% get_admin_log 6 as admin_log for_user user %}
+                {% if not admin_log %}
+                    <p>{% trans 'None available' %}</p>
+                {% else %}
+                    <div class="timeline">
+                        {% for entry in admin_log %}
+                            <div>
+                                {% if entry.is_change %}
+                                    <i class="fas fa-edit bg-gray text-xs"></i>
+                                {% elif entry.is_deletion %}
+                                    <i class="fas fa-trash bg-danger text-xs"></i>
+                                {% elif entry.is_addition %}
+                                    <i class="fas fa-plus-circle bg-success text-xs"></i>
+                                {% endif %}
+
+                                <div class="timeline-item">
+                                    <span class="time"><i class="fas fa-clock"></i> {% blocktrans with timesince=entry.action_time|timesince %}{{ timesince }} ago{% endblocktrans %}</span>
+                                    <h3 class="timeline-header no-border">
+                                        {% if entry.is_deletion or not entry.get_admin_url %}
+                                            {{ entry.object_repr }}
+                                        {% else %}
+                                            <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
+                                        {% endif %}
+
+                                        {% if entry.model %}
+                                            <span class="mini quiet">
+                                                {% filter capfirst %}{{ entry.model }}{% endfilter %}
+                                            </span>
+                                        {% endif %}
+                                    </h3>
+                                </div>
+                            </div>
+                        {% endfor %}
+                        <div><i class="fa fa-clock bg-gray"></i></div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+{% endblock %}

@@ -33,6 +33,16 @@ export const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(401, 'User account no longer exists.');
   }
 
+  if (user.isBlocked) {
+    res.clearCookie('jarvis_token', { ...getCookieOptions(), maxAge: 0 });
+    const reason = user.blockedReason ? ` (${user.blockedReason})` : '';
+    throw new ApiError(
+      403,
+      `Your account has been blocked by an administrator${reason}.`,
+      { code: 'ACCOUNT_BLOCKED' }
+    );
+  }
+
   req.user = user;
   next();
 });
